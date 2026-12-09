@@ -32,7 +32,7 @@ button{cursor:pointer}
 .hero{background:var(--g);color:#fff}
 .hero h1{font-size:clamp(30px,4.4vw,46px)}
 .hero p{margin:10px 0 0;color:var(--lime);max-width:68ch}
-.ups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-top:26px}
+.ups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin-top:26px}
 .up{background:rgba(255,255,255,.07);border:1.5px dashed rgba(230,245,200,.45);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;transition:background .15s}
 .up.drag{background:rgba(230,245,200,.16)}
 .up.done{border-style:solid;border-color:var(--lime)}
@@ -47,11 +47,11 @@ button{cursor:pointer}
 </style>
 <header class="band hero"><div class="wrap">
   <h1>Validador de tripulaciones</h1>
-  <p>Cruza la asistencia de salida a ruta con la base de personal del León, calcula cuánto lleva cada tripulante en la operación y detiene las rutas críticas cuyo conductor no cumple la antigüedad mínima.</p>
+  <p>Cruza la asistencia de salida a ruta con la base de personal del León, calcula cuánto lleva cada tripulante en la operación y valida que el conductor cumpla la experiencia que exige la matriz de criticidad de rutas: más de 12 meses en crítica alta y 6 meses en crítica media.</p>
   <div class="ups">
     <div class="up" id="upA">
       <b>1. Asistencia del día</b>
-      <small>Excel con DT, vehículo, subdestino, conductor, RR y auxiliar.</small>
+      <small>Excel con DT, vehículo, destino, conductor, RR y auxiliar.</small>
       <label class="btn" for="fA">Cargar asistencia</label><input type="file" id="fA" accept=".xlsx,.xls,.csv">
       <span class="st" id="stA">Arrastra el archivo aquí o usa el botón.</span>
     </div>
@@ -61,15 +61,22 @@ button{cursor:pointer}
       <label class="btn" for="fL">Cargar base León</label><input type="file" id="fL" accept=".xlsx,.xls,.csv">
       <span class="st" id="stL">Arrastra el archivo aquí o usa el botón.</span>
     </div>
+    <div class="up" id="upM">
+      <b>3. Matriz de rutas <span style="font-weight:400;font-size:14px">(solo si cambia)</span></b>
+      <small>Evaluación de criticidad por ruta. Ya viene cargada la de julio 2026.</small>
+      <label class="btn" for="fM">Actualizar matriz</label><input type="file" id="fM" accept=".xlsx,.xls,.csv">
+      <span class="st" id="stM"></span>
+    </div>
   </div>
   <div class="params">
     <label>Fecha de corte<input type="date" id="pDate"></label>
-    <label>Antigüedad mínima en ruta crítica (meses)<input type="number" id="pMin" min="0" max="120" value="12"></label>
+    <label>Mínimo crítica alta (meses)<input type="number" id="pMinA" min="0" max="120" value="12"></label>
+    <label>Mínimo crítica media (meses)<input type="number" id="pMinM" min="0" max="120" value="6"></label>
   </div>
 </div></header>
 
 <style>
-.map{background:var(--card);border-bottom:1px solid var(--line)}
+.map{background:var(--card);border-bottom:1px solid var(--line);padding-block:16px}
 .map h2{font-size:22px}
 .map p{color:var(--mut);margin:6px 0 14px;font-size:15px}
 .mg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
@@ -77,9 +84,9 @@ button{cursor:pointer}
 .mg select{padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
 </style>
 <section class="band map" id="mapSec" hidden><div class="wrap">
-  <h2>Columnas de la base León</h2>
-  <p>Se detectaron automáticamente. Ajusta si alguna no corresponde. El nombre puede venir en una sola columna o separado en nombres y apellidos.</p>
-  <div class="mg" id="mapGrid"></div>
+  <details><summary style="cursor:pointer;font-family:'Inter Tight',sans-serif;font-weight:700;font-size:18px;min-height:32px">Columnas de la base León <span id="mapSum" style="font-family:Inter,sans-serif;font-weight:400;font-size:14px;color:var(--mut)"></span></summary>
+  <p>Se detectaron automáticamente. Ajusta solo si alguna no corresponde.</p>
+  <div class="mg" id="mapGrid"></div></details>
 </div></section>
 
 <style>
@@ -92,7 +99,7 @@ button{cursor:pointer}
 .empty{color:var(--mut);padding:28px 0;font-size:17px}
 </style>
 <section class="band" style="padding-bottom:0"><div class="wrap">
-  <div id="empty" class="empty">Carga los dos archivos para ver la validación. La herramienta funciona solo en tu navegador: ningún dato sale de tu equipo.</div>
+  <div id="empty" class="empty">Carga la asistencia del día (y la base del León la primera vez) para ver la validación. La herramienta funciona solo en tu navegador: ningún dato sale de tu equipo.</div>
   <div class="kpis" id="kpis" hidden></div>
 </div></section>
 
@@ -101,18 +108,22 @@ button{cursor:pointer}
 .crit p{color:var(--mut);margin:6px 0 12px;font-size:15px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;min-height:44px;font-size:15px;display:inline-flex;align-items:center;gap:8px}
-.chip[aria-pressed=true]{background:var(--g);border-color:var(--g);color:#fff}
-.chip[aria-pressed=true]::before{content:"";width:8px;height:8px;border-radius:50%;background:#ff6f59}
+.chip.lv-ALTA{background:var(--g);border-color:var(--g);color:#fff}
+.chip.lv-ALTA::before{content:"";width:8px;height:8px;border-radius:50%;background:#ff6f59}
+.chip.lv-MEDIA{border-color:var(--g)}
+.chip.lv-NINGUNA{opacity:.6;border-style:dashed}
+.chip.lv-SIN{border-style:dashed;border-color:var(--warn)}
+.chip i{font-style:normal;font-size:12.5px;font-weight:600}
+.chip.ovr::after{content:"manual";font-size:11px;opacity:.7}
 .chip em{font-style:normal;opacity:.65;font-size:13px}
 .addc{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 .addc input{border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;background:var(--bg);color:var(--ink);width:16em}
 .addc button{border:0;border-radius:10px;background:var(--ink);color:var(--bg);padding:0 16px;min-height:44px;font-weight:600}
 </style>
 <section class="band crit" id="critSec" hidden><div class="wrap">
-  <h2>Rutas críticas</h2>
-  <p>Marca los subdestinos donde el conductor debe llevar al menos la antigüedad mínima. La selección se recuerda en este navegador.</p>
+  <h2>Criticidad de los destinos de hoy</h2>
+  <p id="critNote">Según la matriz de rutas. Toca un destino para cambiar su nivel si hoy aplica otro; el cambio se recuerda en este navegador.</p>
   <div class="chips" id="chips"></div>
-  <form class="addc" id="addForm"><input id="addIn" placeholder="Agregar subdestino crítico" aria-label="Agregar subdestino crítico"><button>Agregar</button></form>
 </div></section>
 
 <style>
@@ -134,6 +145,9 @@ button{cursor:pointer}
 .badge{display:inline-block;border-radius:8px;padding:4px 10px;font-weight:600;font-size:13.5px;white-space:nowrap}
 .b-ok{background:var(--okbg);color:var(--ok)}.b-bad{background:var(--bad);color:#fff}.b-warn{background:var(--warnbg);color:var(--warn)}.b-n{background:var(--card);color:var(--mut)}
 .crit-tag{font-size:12.5px;font-weight:600;color:#fff;background:var(--g);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.crit-tag.m{background:transparent;color:var(--g);border:1.5px solid var(--g)}:root[data-theme=dark] .crit-tag.m{color:var(--lime);border-color:var(--lime)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .crit-tag.m{color:var(--lime);border-color:var(--lime)}}
+.crit-tag.s{background:var(--warnbg);color:var(--warn)}.crit-tag.n{background:var(--card);color:var(--mut)}
 .crew{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:860px){.crew{grid-template-columns:minmax(0,1fr)}}
 .p{padding:14px 16px;display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 12px;align-content:start;border-right:1px solid var(--line)}
@@ -177,7 +191,7 @@ button{cursor:pointer}
       <button data-f="all" aria-pressed="true">Todas</button>
       <button data-f="bad" aria-pressed="false">No cumple</button>
       <button data-f="al" aria-pressed="false">Con alertas</button>
-      <button data-f="crit" aria-pressed="false">Críticas</button>
+      <button data-f="crit" aria-pressed="false">Crítica alta</button>
     </div>
     <button class="act" id="cp">Copiar tabla</button>
     <button class="act" id="xl">Descargar Excel</button>
@@ -247,10 +261,16 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const store={get(k,d){try{const v=localStorage.getItem('vt_'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('vt_'+k,JSON.stringify(v))}catch(e){}}};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)};
 
-const S={asis:[],leon:null,map:{},crit:new Set(store.get('crit',[])),over:store.get('over',{}),filter:'all',q:'',min:store.get('min',12)};
+/* Matriz de criticidad CD Villavicencio, julio 2026 (830 rutas): nivel por destino, % de rutas alta */
+const MATRIZ_BASE={fuente:'Matriz julio 2026 · 830 rutas',dest:{VILLANUEVA:['ALTA',49,49],PARATEBUENO:['ALTA',16,16],GUAYABETAL:['ALTA',4,4],'EL DORADO':['ALTA',3,3],'EL JAPON':['ALTA',2,2],VILLAVICENCIO:['MEDIA',6,466],ACACIAS:['MEDIA',0,102],RESTREPO:['MEDIA',0,40],GRANADA:['MEDIA',0,39],GUAMAL:['MEDIA',0,21],'BARRANCA DE UPIA':['MEDIA',0,19],'CASTILLA LA NUEVA':['MEDIA',0,18],'SAN MARTIN':['MEDIA',0,18],MEDINA:['MEDIA',0,12],CUMARAL:['MEDIA',0,7],APIAY:['MEDIA',0,5],CUBARRAL:['MEDIA',0,5],'ALTO POMPEYA':['MEDIA',0,1],BARCELONA:['MEDIA',0,1],MAYA:['MEDIA',0,1],'SANTA CECILIA':['MEDIA',0,1]}};
+const S={asis:[],leon:null,map:{},matriz:store.get('matriz',null)||MATRIZ_BASE,lvOver:store.get('lvOver',{}),over:store.get('over',{}),filter:'all',q:'',minA:store.get('minA',12),minM:store.get('minM',6)};
+const LV_TXT={ALTA:'Crítica alta',MEDIA:'Crítica media',SIN:'Sin evaluar',NINGUNA:'Sin requisito'};
+function level(sub){const o=S.lvOver[sub];if(o)return o;const d=S.matriz.dest[sub]||S.matriz.dest[sub.replace(/^(SAN|SANTA) /,'$1 ')];if(d)return d[0];
+  const k=Object.keys(S.matriz.dest).find(k=>sub.includes(k)||k.includes(sub));return k?S.matriz.dest[k][0]:'SIN'}
+const reqMin=lv=>lv==='ALTA'?S.minA:lv==='NINGUNA'?0:S.minM;
 const td=new Date();
 $('#pDate').value=`${td.getFullYear()}-${String(td.getMonth()+1).padStart(2,'0')}-${String(td.getDate()).padStart(2,'0')}`;
-$('#pMin').value=S.min;
+$('#pMinA').value=S.minA;$('#pMinM').value=S.minM;
 
 /* ---------- normalización de nombres y fechas ---------- */
 const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
@@ -288,10 +308,10 @@ async function loadAsis(file){
   for(const n of wb.SheetNames){
     const rows=grid(wb.Sheets[n]);const hi=headerRow(rows,[/CONDUCTOR/,/SUBDESTINO/,/VEHICULO/,/AUXILIAR/,/^RR$/,/^DT$/]);
     const H=rows[hi].map(norm);const ix=re=>H.findIndex(h=>re.test(h));
-    const c={dt:ix(/^DT$|^DT |DOCUMENTO DE TRANSPORTE/),veh:ix(/VEHICULO|PLACA/),sub:ix(/SUBDESTINO|DESTINO|RUTA/),cli:ix(/CLIENTES/),con:ix(/CONDUCTOR/),rr:H.findIndex(h=>/^RR$|^RR |REPARTIDOR/.test(h)&&!/NUMERO|TEL/.test(h)),aux:ix(/AUXILIAR/),tel:ix(/NUMERO RR|TELEFONO|CELULAR|^CEL/)};
+    const c={dt:ix(/^DT$|^DT |DOCUMENTO DE TRANSPORTE/),veh:ix(/VEHICULO|PLACA/),sub:ix(/SUBDESTINO|DESTINO|RUTA/),cli:ix(/CLIENTES/),con:ix(/CONDUCTOR/),rr:H.findIndex(h=>/^RR$|^RR |REPARTIDOR/.test(h)&&!/NUMERO|TEL/.test(h)),aux:ix(/AUXILIAR/),tel:ix(/NUMERO RR|TELEFONO|CELULAR|^CEL/),via:ix(/^VIAJE/)};
     if(c.con<0)continue;
     rows.slice(hi+1).forEach(r=>{const g=i=>i>=0?String(r[i]??'').trim():'';if(!g(c.con)&&!g(c.dt))return;
-      out.push({dt:g(c.dt),veh:g(c.veh),sub:norm(g(c.sub))||'SIN SUBDESTINO',cli:g(c.cli),con:g(c.con),rr:g(c.rr),aux:g(c.aux),tel:g(c.tel).replace(/\D/g,'')})});
+      out.push({dt:g(c.dt),veh:g(c.veh),sub:norm(g(c.sub))||'SIN SUBDESTINO',cli:g(c.cli),con:g(c.con),rr:g(c.rr),aux:g(c.aux),tel:g(c.tel).replace(/\D/g,''),via:g(c.via)})});
   }
   if(!out.length)throw new Error('No encontré la columna CONDUCTOR en el archivo.');
   S.asis=out;$('#stA').textContent=`${file.name} · ${out.length} rutas`;$('#upA').classList.add('done');
@@ -323,14 +343,21 @@ async function loadLeon(file){
   S.map={};FIELDS.forEach(([k,,re])=>{S.map[k]=findCol(H,re)});
   if(S.map.full>=0&&(S.map.full===S.map.nom||S.map.full===S.map.ape))S.map.nom=S.map.ape=-1;
   if(S.map.ing<0){const i=H.findIndex((h,j)=>/FECHA/.test(norm(h))&&j!==S.map.ret);S.map.ing=i}
-  $('#stL').textContent=`${file.name} · hoja ${pick.n} · ${S.leon.rows.length} registros`;$('#upL').classList.add('done');
+  const now=new Date();S.leon.at=`${fmtD(now)} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  store.set('leon',S.leon);store.set('leonMap',S.map);
+  leonReady();
+}
+function leonReady(){
+  $('#stL').textContent=`${S.leon.name} · ${S.leon.rows.length} registros · cargada ${S.leon.at||''}. Queda guardada en este navegador hasta que cargues una nueva.`;$('#upL').classList.add('done');
   buildMap();indexLeon();render();
 }
 function buildMap(){
   $('#mapSec').hidden=false;
+  const miss=['full','ing'].filter(k=>S.map[k]<0&&!(k==='full'&&S.map.nom>=0&&S.map.ape>=0));
+  $('#mapSum').textContent=miss.length?'· falta detectar '+miss.map(k=>FIELDS.find(f=>f[0]===k)[1].toLowerCase()).join(' y '):`· ${FIELDS.filter(f=>S.map[f[0]]>=0).length} columnas detectadas`;
   $('#mapGrid').innerHTML=FIELDS.map(([k,l])=>`<label>${l}<select data-k="${k}"><option value="-1">— ninguna —</option>${S.leon.head.map((h,i)=>`<option value="${i}"${S.map[k]===i?' selected':''}>${esc(h||'Columna '+(i+1))}</option>`).join('')}</select></label>`).join('');
 }
-$('#mapGrid').addEventListener('change',e=>{S.map[e.target.dataset.k]=+e.target.value;indexLeon();render()});
+$('#mapGrid').addEventListener('change',e=>{S.map[e.target.dataset.k]=+e.target.value;store.set('leonMap',S.map);indexLeon();render()});
 
 let PEOPLE=[],INV=new Map(),PHONE=new Map();
 function indexLeon(){
@@ -381,12 +408,36 @@ const refDate=()=>{const v=$('#pDate').value.split('-');return v.length===3?new 
 /* ---------- rutas críticas ---------- */
 function buildChips(){
   const cnt={};S.asis.forEach(r=>cnt[r.sub]=(cnt[r.sub]||0)+1);
-  const subs=[...new Set([...Object.keys(cnt),...S.crit])].sort();
+  const subs=Object.keys(cnt).sort((x,y)=>['ALTA','MEDIA','SIN','NINGUNA'].indexOf(level(x))-['ALTA','MEDIA','SIN','NINGUNA'].indexOf(level(y))||cnt[y]-cnt[x]);
   $('#critSec').hidden=false;
-  $('#chips').innerHTML=subs.map(s=>`<button class="chip" data-s="${esc(s)}" aria-pressed="${S.crit.has(s)}">${esc(s)} <em>${cnt[s]||0}</em></button>`).join('');
+  $('#chips').innerHTML=subs.map(s=>{const lv=level(s);const d=S.matriz.dest[s];return`<button class="chip lv-${lv}${S.lvOver[s]?' ovr':''}" data-s="${esc(s)}" title="${d?`${d[2]} rutas en la matriz, ${d[1]} crítica alta`:'No está en la matriz'}">${esc(title(s))} <em>${cnt[s]}</em> <i>${LV_TXT[lv]} · ${reqMin(lv)} m</i></button>`}).join('');
+  const sin=subs.filter(s=>!S.matriz.dest[s]&&!S.lvOver[s]);
+  $('#critNote').textContent=`${S.matriz.fuente}. Toca un destino para cambiar su nivel si hoy aplica otro; el cambio se recuerda en este navegador.${sin.length?` Sin evaluar en la matriz: ${sin.map(title).join(', ')} (se les exige el mínimo de crítica media).`:''}`;
 }
-$('#chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const s=b.dataset.s;S.crit.has(s)?S.crit.delete(s):S.crit.add(s);store.set('crit',[...S.crit]);b.setAttribute('aria-pressed',S.crit.has(s));render()});
-$('#addForm').addEventListener('submit',e=>{e.preventDefault();const v=norm($('#addIn').value);if(!v)return;S.crit.add(v);store.set('crit',[...S.crit]);$('#addIn').value='';buildChips();render()});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const s=b.dataset.s;const seq=['ALTA','MEDIA','NINGUNA'];const cur=level(s);const nx=seq[(seq.indexOf(cur)+1)%seq.length];
+  const base=S.matriz.dest[s]?S.matriz.dest[s][0]:'SIN';if(nx===base||(base==='SIN'&&nx==='MEDIA'&&false))delete S.lvOver[s];else S.lvOver[s]=nx;if(S.lvOver[s]===base)delete S.lvOver[s];
+  store.set('lvOver',S.lvOver);buildChips();render()});
+
+/* ---------- matriz de rutas ---------- */
+async function loadMatriz(file){
+  const wb=await readFile(file);let best=null;
+  for(const n of wb.SheetNames){const rows=grid(wb.Sheets[n]);const hi=headerRow(rows,[/CRITICIDAD/,/DESTINO/,/RUTA ID/,/EXP.*CONDUCTOR/]);const H=(rows[hi]||[]).map(norm);
+    const cd=H.findIndex(h=>/^CRITICIDAD/.test(h)),de=H.findIndex(h=>/^DESTINO/.test(h));if(cd>=0&&de>=0&&(!best||rows.length>best.rows.length))best={rows,hi,cd,de,ex:H.findIndex(h=>/EXP.*CONDUCTOR/.test(h))}}
+  if(!best)throw new Error('No encontré las columnas DESTINO y CRITICIDAD');
+  const acc={};let tot=0;const ex={};
+  best.rows.slice(best.hi+1).forEach(r=>{const d=norm(r[best.de]),c=norm(r[best.cd]);if(!d||!/CRITICA|NO CRITICA/.test(c))return;tot++;
+    const a=acc[d]||(acc[d]={alta:0,media:0,baja:0,n:0});a.n++;if(/ALTA/.test(c))a.alta++;else if(/MEDIA/.test(c))a.media++;else a.baja++;
+    if(best.ex>=0)ex[c]=String(r[best.ex]||'')});
+  const dest={};Object.entries(acc).forEach(([d,a])=>{dest[d]=[a.alta*2>=a.n?'ALTA':a.media+a.alta>0?'MEDIA':'NINGUNA',a.alta,a.n]});
+  const mA=Object.entries(ex).find(([c])=>/ALTA/.test(c)),mM=Object.entries(ex).find(([c])=>/MEDIA/.test(c));
+  const num=t=>{const m=String(t||'').match(/(\d+)/);return m?+m[1]:null};
+  if(mA&&num(mA[1])!=null){S.minA=num(mA[1]);$('#pMinA').value=S.minA;store.set('minA',S.minA)}
+  if(mM&&num(mM[1])!=null){S.minM=num(mM[1]);$('#pMinM').value=S.minM;store.set('minM',S.minM)}
+  S.matriz={fuente:`Matriz ${file.name} · ${tot} rutas`,dest};store.set('matriz',S.matriz);
+  $('#stM').textContent=`${file.name} · ${tot} rutas · ${Object.keys(dest).length} destinos`;$('#upM').classList.add('done');
+  if(S.asis.length)buildChips();render();
+}
+$('#stM').textContent=S.matriz.fuente;
 
 /* ---------- evaluación ---------- */
 const ROLE_RE={Conductor:/CONDUCTOR/,RR:/RESPONSABLE|^RR\b|REPARTIDOR/,Auxiliar:/AUXILIAR DE REPARTO|AYUDANTE|^AUXILIAR$/};
@@ -410,28 +461,29 @@ function person(name,role,tel){
   return{name,role,res,conf,p,ten:p?tenure(p.ing,rd):null,retired,roleBad,telOk,al,bday,age:age?Math.floor(age.m/12):null};
 }
 function evalRow(r){
-  const crit=S.crit.has(r.sub);const c=person(r.con,'Conductor'),rr=person(r.rr,'RR',r.tel),ax=person(r.aux,'Auxiliar');
-  let st,cls;
+  const lv=level(r.sub),min=reqMin(lv),crit=lv==='ALTA';const c=person(r.con,'Conductor'),rr=person(r.rr,'RR',r.tel),ax=person(r.aux,'Auxiliar');
+  c.min=min;let st,cls;
   if(!S.leon){st='Falta base León';cls='n'}
-  else if(!c.p||!c.ten){st=crit?'No validado':'Conductor sin datos';cls=crit?'bad':'warn'}
-  else if(c.retired){st=crit?'No cumple':'Retirado en BD';cls=crit?'bad':'warn'}
-  else if(crit&&c.ten.m<S.min){st='No cumple antigüedad';cls='bad'}
+  else if(!min&&!c.roleBad){st='Sin requisito';cls='n'}
+  else if(!c.p||!c.ten){st='Conductor no validado';cls='bad'}
+  else if(c.retired){st='Conductor retirado';cls='bad'}
+  else if(c.ten.m<min){st=`No cumple: requiere ${min} m`;cls='bad'}
   else if(c.roleBad){st=crit?'Conductor sin cargo de conductor':'Revisar cargo conductor';cls=crit?'bad':'warn'}
-  else if(crit){st='Cumple';cls='ok'}
-  else{st='Ruta normal';cls='n'}
-  return{r,crit,c,rr,ax,st,cls};
+  else{st='Cumple';cls='ok'}
+  return{r,lv,min,crit,c,rr,ax,st,cls};
 }
 const title=s=>String(s??'').trim().replace(/\s+/g,' ').toLocaleLowerCase('es').replace(/(^|[\s-])(\p{L})/gu,(m,a,c)=>a+c.toLocaleUpperCase('es'));
 const initials=s=>{const t=norm(s).split(' ').filter(w=>w.length>1);return((t[0]||'')[0]||'')+((t[t.length>2?2:1]||'')[0]||'')};
 function pcell(x){
   const role=x.role;
   if(!x.name)return`<div class="p"><div class="av t0">—</div><span class="role">${role}</span><span class="nm" style="color:var(--mut)">Sin asignar</span></div>`;
-  const t=x.ten;const tc=!S.leon?'':!x.p||!t?'t0':x.retired||t.m<3?'t1':t.m<S.min?'t2':'t3';
+  const t=x.ten;const mn=x.min!=null?x.min:6;const tc=!S.leon?'':!x.p||!t?'t0':x.retired||t.m<3?'t1':t.m<mn?'t2':'t3';
   let h=`<div class="p"><div class="av ${tc}">${esc(initials(x.name))}</div><span class="role">${role}${x.telOk?' · <span class="vf">celular verificado</span>':''}${x.bday?' · <span class="bd">cumple años hoy</span>':''}</span><span class="nm">${esc(title(x.name))}</span>`;
   if(!S.leon)return h+'</div>';
   if(x.p&&t){
-    const pct=S.min?Math.min(100,(t.m+t.d/30)/S.min*100):100;const miss=S.min-t.m;
-    h+=`<div class="tb"><div class="tl"><span class="ten ${tc}">${t.txt}</span><span class="gap">${x.retired?'retirado':miss>0?`faltan ${miss} m`:'cumple mínimo'}</span></div><div class="bar"><i class="${tc}" style="width:${pct.toFixed(1)}%"></i></div></div>`;
+    if(x.min!=null&&x.min>0){const pct=Math.min(100,(t.m+t.d/30)/x.min*100);const miss=x.min-t.m;
+      h+=`<div class="tb"><div class="tl"><span class="ten ${tc}">${t.txt}</span><span class="gap">${x.retired?'retirado':miss>0?`le faltan ${miss} m de ${x.min}`:`cumple ${x.min} m`}</span></div><div class="bar"><i class="${tc}" style="width:${pct.toFixed(1)}%"></i></div></div>`}
+    else h+=`<div class="tb"><span class="ten ${tc}">${t.txt}</span></div>`;
     h+=`<div class="meta">Ingreso ${esc(fmtD(x.p.ing))}${x.p.car?' · '+esc(title(x.p.car)):''}${x.conf!=='exact'?`<br>En León: ${esc(title(x.p.name))}`:''}</div>`;
   }else if(x.p)h+=`<div class="tb"><span class="ten t1" style="font-size:16px">Sin fecha de ingreso</span></div><div class="meta">En León: ${esc(title(x.p.name))}</div>`;
   else h+=`<div class="tb"><span class="ten t0">No está en el León</span></div>`;
@@ -456,28 +508,29 @@ function render(){
   ROWS.forEach(x=>{[x.c,x.rr,x.ax].forEach(p=>{if(!p.name)return;const v=veh.get(p.p?pkey(p.p):norm(p.name));if(v&&v.size>1)p.al.push(['bad',`Asignado en ${v.size} vehículos: ${[...v].map(s=>s.replace(/^CO/,'')).join(', ')}`])});
     x.nal=[x.c,x.rr,x.ax].reduce((n,p)=>n+p.al.length+(p.name&&S.leon&&!p.p?1:0),0)});
   const trips=new Map();S.asis.forEach(r=>trips.set(r.veh,(trips.get(r.veh)||0)+1));
-  const crit=ROWS.filter(x=>x.crit),bad=ROWS.filter(x=>x.cls==='bad');
+  const crit=ROWS.filter(x=>x.crit),bad=ROWS.filter(x=>x.cls==='bad'),okc=ROWS.filter(x=>x.cls==='ok');
   const crew=new Map();ROWS.forEach(x=>[x.c,x.rr,x.ax].forEach(p=>{if(p.name)crew.set(p.p?pkey(p.p):'?'+norm(p.name),p)}));
   const cv=[...crew.values()];const found=cv.filter(p=>p.p).length;
   $('#kpis').hidden=!S.leon;
-  $('#kpis').innerHTML=[['Rutas en asistencia',ROWS.length,''],['Rutas críticas',crit.length,''],['Críticas que cumplen',crit.filter(x=>x.cls==='ok').length,'ok'],['No cumplen / no validadas',bad.length,'bad'],['Personas encontradas',`${found}/${cv.length}`,''],['No están en el León',cv.length-found,'warn'],['Cargo distinto al rol',cv.filter(p=>p.roleBad).length,'warn']].map(([l,v,c])=>`<div class="kpi ${c}"><span>${l}</span><strong>${v}</strong></div>`).join('');
+  $('#kpis').innerHTML=[['Rutas en asistencia',ROWS.length,''],['Crítica alta',crit.length,''],['Conductores que cumplen',okc.length,'ok'],['Rutas que no cumplen',bad.length,'bad'],['Personas encontradas',`${found}/${cv.length}`,''],['No están en el León',cv.length-found,'warn'],['Cargo distinto al rol',cv.filter(p=>p.roleBad).length,'warn']].map(([l,v,c])=>`<div class="kpi ${c}"><span>${l}</span><strong>${v}</strong></div>`).join('');
   const q=norm(S.q);
   const list=ROWS.filter(x=>S.filter==='all'||(S.filter==='bad'&&x.cls==='bad')||(S.filter==='al'&&x.nal)||(S.filter==='crit'&&x.crit))
     .filter(x=>!q||norm([x.r.dt,x.r.veh,x.r.sub,x.r.con,x.r.rr,x.r.aux].join(' ')).includes(q))
     .sort((a,b)=>(b.cls==='bad')-(a.cls==='bad')||b.crit-a.crit||(b.cls==='warn')-(a.cls==='warn')||b.nal-a.nal||a.r.sub.localeCompare(b.r.sub));
-  $('#tbl').innerHTML=list.length?list.map(x=>`<article class="route s-${x.cls}"><div class="rh">${x.r.veh?`<span class="plate">${esc(x.r.veh.replace(/^CO/,''))}</span>`:''}<span class="sub">${esc(title(x.r.sub))}</span>${x.crit?'<span class="crit-tag">Ruta crítica</span>':''}<span class="dt">DT ${esc(x.r.dt)}</span>${x.r.cli?`<span class="cl">${esc(x.r.cli)} ${x.r.cli==='1'?'cliente':'clientes'}</span>`:''}${trips.get(x.r.veh)>1?`<span class="cl">${trips.get(x.r.veh)} viajes hoy</span>`:''}${x.nal?`<span class="na">${x.nal} ${x.nal>1?'alertas':'alerta'}</span>`:''}<span class="badge b-${x.cls}">${esc(x.st)}</span></div><div class="crew">${pcell(x.c)}${pcell(x.rr)}${pcell(x.ax)}</div></article>`).join(''):'<p class="empty">Ninguna ruta coincide con el filtro.</p>';
+  $('#tbl').innerHTML=list.length?list.map(x=>`<article class="route s-${x.cls}"><div class="rh">${x.r.veh?`<span class="plate">${esc(x.r.veh.replace(/^CO/,''))}</span>`:''}<span class="sub">${esc(title(x.r.sub))}</span><span class="crit-tag ${x.lv==='ALTA'?'':x.lv==='MEDIA'?'m':x.lv==='SIN'?'s':'n'}">${LV_TXT[x.lv]}${x.min?' · '+x.min+' m':''}</span><span class="dt">DT ${esc(x.r.dt)}</span>${x.r.cli?`<span class="cl">${esc(x.r.cli)} ${x.r.cli==='1'?'cliente':'clientes'}</span>`:''}${x.r.via&&x.r.via!=='1'?`<span class="cl">Viaje ${esc(x.r.via)}</span>`:trips.get(x.r.veh)>1?`<span class="cl">${trips.get(x.r.veh)} viajes hoy</span>`:''}${x.nal?`<span class="na">${x.nal} ${x.nal>1?'alertas':'alerta'}</span>`:''}<span class="badge b-${x.cls}">${esc(x.st)}</span></div><div class="crew">${pcell(x.c)}${pcell(x.rr)}${pcell(x.ax)}</div></article>`).join(''):'<p class="empty">Ninguna ruta coincide con el filtro.</p>';
 }
 $('#tbl').addEventListener('change',e=>{const s=e.target.closest('select[data-n]');if(!s)return;if(s.value)S.over[s.dataset.n]=s.value;else delete S.over[s.dataset.n];store.set('over',S.over);render()});
 $('#seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.filter=b.dataset.f;$('#seg').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 $('#q').addEventListener('input',e=>{S.q=e.target.value;render()});
 $('#pDate').addEventListener('change',render);
-$('#pMin').addEventListener('input',e=>{S.min=Math.max(0,+e.target.value||0);store.set('min',S.min);render()});
+$('#pMinA').addEventListener('input',e=>{S.minA=Math.max(0,+e.target.value||0);store.set('minA',S.minA);buildChips();render()});
+$('#pMinM').addEventListener('input',e=>{S.minM=Math.max(0,+e.target.value||0);store.set('minM',S.minM);buildChips();render()});
 
 /* ---------- exportar ---------- */
 function exportRows(){
   const pc=x=>[x.name,x.p?x.p.name:'',x.p?x.p.ced:'',x.p?x.p.car:'',x.p?fmtD(x.p.ing):'',x.ten?x.ten.m:'',x.ten?x.ten.txt:'',x.name&&!x.p?'No está en el León':x.al.map(a=>a[1]).join(' / ')];
-  const h=['DT','Vehículo','Subdestino','Ruta crítica','Estado'];['Conductor','RR','Auxiliar'].forEach(r=>h.push(r,r+' en León','Cédula '+r,'Cargo '+r,'Ingreso '+r,'Meses '+r,'Antigüedad '+r,'Alertas '+r));
-  return[h,...ROWS.map(x=>[x.r.dt,x.r.veh,x.r.sub,x.crit?'SI':'NO',x.st,...pc(x.c),...pc(x.rr),...pc(x.ax)])];
+  const h=['DT','Vehículo','Destino','Criticidad','Requiere (meses)','Estado'];['Conductor','RR','Auxiliar'].forEach(r=>h.push(r,r+' en León','Cédula '+r,'Cargo '+r,'Ingreso '+r,'Meses '+r,'Antigüedad '+r,'Alertas '+r));
+  return[h,...ROWS.map(x=>[x.r.dt,x.r.veh,x.r.sub,LV_TXT[x.lv],x.min,x.st,...pc(x.c),...pc(x.rr),...pc(x.ax)])];
 }
 $('#cp').addEventListener('click',async()=>{if(!ROWS.length)return;const t=exportRows().map(r=>r.join('\t')).join('\n');try{await navigator.clipboard.writeText(t);toast('Tabla copiada: pégala en Excel')}catch(e){toast('No se pudo copiar en este visor')}});
 $('#xl').addEventListener('click',()=>{if(!ROWS.length)return;try{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(exportRows()),'Validacion');XLSX.writeFile(wb,`validacion_tripulaciones_${$('#pDate').value}.xlsx`);toast('Excel generado')}catch(e){toast('Este visor bloquea descargas: usa Copiar tabla')}});
@@ -486,7 +539,7 @@ $('#xl').addEventListener('click',()=>{if(!ROWS.length)return;try{const wb=XLSX.
 const GH={repo:store.get('ghRepo','cpedrazapa-boop/validador-tripulaciones-datos'),branch:store.get('ghBranch','main'),tok:store.get('ghTok',''),rows:[],day:null};
 $('#ghRepo').value=GH.repo;$('#ghBranch').value=GH.branch;$('#ghTok').value=GH.tok;
 const ghSt=(m,c='')=>{const e=$('#ghSt');e.textContent=m;e.className='ghst '+c};
-const CSVH=['fecha','dt','vehiculo','subdestino','critica','estado','rol','nombre','nombre_leon','cedula','cargo','ingreso','meses','antiguedad','alertas','guardado'];
+const CSVH=['fecha','dt','vehiculo','subdestino','critica','requiere','estado','rol','nombre','nombre_leon','cedula','cargo','ingreso','meses','antiguedad','alertas','guardado'];
 const csvCell=v=>{v=String(v??'');return/[",\n;]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
 function parseCSV(t){const out=[];let row=[],cur='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}else if(c==='"')q=true;else if(c===','){row.push(cur);cur=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(cur);cur='';if(row.length>1||row[0])out.push(row);row=[]}else cur+=c}if(cur||row.length){row.push(cur);out.push(row)}return out}
 const b64=s=>{const b=new TextEncoder().encode(s);let r='';for(let i=0;i<b.length;i+=8192)r+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(r)};
@@ -526,7 +579,7 @@ $('#ghSave').addEventListener('click',async()=>{
   b.dataset.sure='';b.disabled=true;b.textContent='Guardando…';
   try{
     const now=new Date();const stamp=`${ymd(now)} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-    const mine=ROWS.flatMap(x=>[x.c,x.rr,x.ax].filter(p=>p.name).map(p=>({fecha:f,dt:x.r.dt,vehiculo:x.r.veh,subdestino:x.r.sub,critica:x.crit?'SI':'NO',estado:x.st,rol:p.role,nombre:p.name,nombre_leon:p.p?p.p.name:'',cedula:p.p?p.p.ced:'',cargo:p.p?p.p.car:'',ingreso:p.p?fmtD(p.p.ing):'',meses:p.ten?p.ten.m:'',antiguedad:p.ten?p.ten.txt:'',alertas:[...(p.name&&!p.p?['No está en el León']:[]),...p.al.map(a=>a[1])].join(' / '),guardado:stamp})));
+    const mine=ROWS.flatMap(x=>[x.c,x.rr,x.ax].filter(p=>p.name).map(p=>({fecha:f,dt:x.r.dt,vehiculo:x.r.veh,subdestino:x.r.sub,critica:LV_TXT[x.lv],requiere:x.min,estado:x.st,rol:p.role,nombre:p.name,nombre_leon:p.p?p.p.name:'',cedula:p.p?p.p.ced:'',cargo:p.p?p.p.car:'',ingreso:p.p?fmtD(p.p.ing):'',meses:p.ten?p.ten.m:'',antiguedad:p.ten?p.ten.txt:'',alertas:[...(p.name&&!p.p?['No está en el León']:[]),...p.al.map(a=>a[1])].join(' / '),guardado:stamp})));
     let sha,old=[];
     const meta=await gh(`contents/${path}?ref=${br}`);
     if(meta){sha=meta.sha;const t=await gh(`contents/${path}?ref=${br}`,{},true);const p=parseCSV(t||'');const H=p.shift()||[];old=p.map(r=>{const o={};H.forEach((h,i)=>o[h]=r[i]??'');return o}).filter(o=>o.fecha&&o.fecha!==f)}
@@ -543,15 +596,15 @@ function renderHist(){
   const byDay=new Map();GH.rows.forEach(r=>{if(!byDay.has(r.fecha))byDay.set(r.fecha,[]);byDay.get(r.fecha).push(r)});
   const days=[...byDay.keys()].sort().reverse();
   if(!GH.day||!byDay.has(GH.day))GH.day=days[0]||null;
-  $('#days').innerHTML=days.length?days.map(d=>{const rs=byDay.get(d);const rt=new Map();rs.forEach(r=>rt.set(r.dt+'|'+r.vehiculo,r));const v=[...rt.values()];const bad=v.filter(r=>/No cumple|No validado|sin cargo/.test(r.estado)).length;const [y,m,dd]=d.split('-');
+  $('#days').innerHTML=days.length?days.map(d=>{const rs=byDay.get(d);const rt=new Map();rs.forEach(r=>rt.set(r.dt+'|'+r.vehiculo,r));const v=[...rt.values()];const bad=v.filter(r=>/No cumple|no validado|No validado|sin cargo|retirado/.test(r.estado)).length;const [y,m,dd]=d.split('-');
     return`<button class="day" data-d="${esc(d)}" aria-pressed="${d===GH.day}"><b>${dd}/${m}/${y}</b><span>${v.length} rutas</span><span class="x">${bad?bad+' no cumplen':''}</span></button>`}).join(''):'<p class="empty">Aún no hay días guardados. Valida la asistencia y usa Guardar salida del día.</p>';
   const rs=GH.day?byDay.get(GH.day):[];
   if(!rs||!rs.length){$('#dayView').innerHTML='';return}
   const rt=new Map();rs.forEach(r=>{const k=r.dt+'|'+r.vehiculo;if(!rt.has(k))rt.set(k,{r,crew:{}});rt.get(k).crew[r.rol]=r});
   const pc=p=>p?`${esc(title(p.nombre))}<small>${p.antiguedad?esc(p.antiguedad):'sin datos en León'}${p.alertas?' · '+esc(p.alertas):''}</small>`:'—';
-  const list=[...rt.values()].sort((a,b)=>(/No cumple|No validado|sin cargo/.test(b.r.estado))-(/No cumple|No validado|sin cargo/.test(a.r.estado))||b.r.critica.localeCompare(a.r.critica)||a.r.subdestino.localeCompare(b.r.subdestino));
+  const list=[...rt.values()].sort((a,b)=>(/No cumple|no validado|No validado|sin cargo|retirado/.test(b.r.estado))-(/No cumple|no validado|No validado|sin cargo|retirado/.test(a.r.estado))||String(a.r.critica).localeCompare(String(b.r.critica))||a.r.subdestino.localeCompare(b.r.subdestino));
   const [y,m,dd]=GH.day.split('-');
-  $('#dayView').innerHTML=`<h3>Salida del ${dd}/${m}/${y}</h3><div class="scroll"><table class="ht"><thead><tr><th>Placa / DT</th><th>Subdestino</th><th>Estado</th><th>Conductor</th><th>RR</th><th>Auxiliar</th></tr></thead><tbody>${list.map(x=>`<tr class="${/No cumple|No validado|sin cargo/.test(x.r.estado)?'bad':''}"><td>${esc(x.r.vehiculo.replace(/^CO/,''))}<small>${esc(x.r.dt)}</small></td><td>${esc(title(x.r.subdestino))}${x.r.critica==='SI'?'<small>Ruta crítica</small>':''}</td><td>${esc(x.r.estado)}</td><td>${pc(x.crew.Conductor)}</td><td>${pc(x.crew.RR)}</td><td>${pc(x.crew.Auxiliar)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#dayView').innerHTML=`<h3>Salida del ${dd}/${m}/${y}</h3><div class="scroll"><table class="ht"><thead><tr><th>Placa / DT</th><th>Subdestino</th><th>Estado</th><th>Conductor</th><th>RR</th><th>Auxiliar</th></tr></thead><tbody>${list.map(x=>`<tr class="${/No cumple|no validado|No validado|sin cargo|retirado/.test(x.r.estado)?'bad':''}"><td>${esc(x.r.vehiculo.replace(/^CO/,''))}<small>${esc(x.r.dt)}</small></td><td>${esc(title(x.r.subdestino))}${x.r.critica&&x.r.critica!=='NO'?`<small>${esc(x.r.critica==='SI'?'Ruta crítica':x.r.critica)}</small>`:''}</td><td>${esc(x.r.estado)}</td><td>${pc(x.crew.Conductor)}</td><td>${pc(x.crew.RR)}</td><td>${pc(x.crew.Auxiliar)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 $('#days').addEventListener('click',e=>{const b=e.target.closest('.day');if(!b)return;GH.day=b.dataset.d;renderHist()});
 $('#pq').addEventListener('input',e=>{
@@ -560,7 +613,7 @@ $('#pq').addEventListener('input',e=>{
   const hits=GH.rows.filter(r=>norm(r.nombre+' '+r.nombre_leon).includes(q)||(r.cedula&&r.cedula.includes(q))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
   if(!hits.length){box.innerHTML='<p>Sin salidas registradas para esa búsqueda.</p>';return}
   const ppl=new Set(hits.map(h=>h.cedula||norm(h.nombre)));const cnt={};hits.forEach(h=>cnt[h.rol]=(cnt[h.rol]||0)+1);
-  box.innerHTML=`<p><b>${hits.length} salidas</b>${ppl.size>1?` de ${ppl.size} personas`:''} · ${Object.entries(cnt).map(([k,v])=>`${v} como ${k}`).join(', ')} · críticas: ${hits.filter(h=>h.critica==='SI').length}</p><div class="scroll"><table class="ht"><thead><tr><th>Fecha</th><th>Persona</th><th>Rol</th><th>Placa</th><th>Subdestino</th><th>Antigüedad</th><th>Estado ruta</th></tr></thead><tbody>${hits.slice(0,200).map(h=>`<tr class="${/No cumple|No validado|sin cargo/.test(h.estado)?'bad':''}"><td style="white-space:nowrap">${esc(h.fecha.split('-').reverse().join('/'))}</td><td>${esc(title(h.nombre))}</td><td>${esc(h.rol)}</td><td>${esc(h.vehiculo.replace(/^CO/,''))}</td><td>${esc(title(h.subdestino))}${h.critica==='SI'?'<small>Crítica</small>':''}</td><td>${esc(h.antiguedad||'—')}</td><td>${esc(h.estado)}</td></tr>`).join('')}</tbody></table></div>`;
+  box.innerHTML=`<p><b>${hits.length} salidas</b>${ppl.size>1?` de ${ppl.size} personas`:''} · ${Object.entries(cnt).map(([k,v])=>`${v} como ${k}`).join(', ')} · en crítica alta: ${hits.filter(h=>h.critica==='SI'||h.critica==='Crítica alta').length}</p><div class="scroll"><table class="ht"><thead><tr><th>Fecha</th><th>Persona</th><th>Rol</th><th>Placa</th><th>Subdestino</th><th>Antigüedad</th><th>Estado ruta</th></tr></thead><tbody>${hits.slice(0,200).map(h=>`<tr class="${/No cumple|no validado|No validado|sin cargo|retirado/.test(h.estado)?'bad':''}"><td style="white-space:nowrap">${esc(h.fecha.split('-').reverse().join('/'))}</td><td>${esc(title(h.nombre))}</td><td>${esc(h.rol)}</td><td>${esc(h.vehiculo.replace(/^CO/,''))}</td><td>${esc(title(h.subdestino))}${h.critica&&h.critica!=='NO'?`<small>${esc(h.critica==='SI'?'Crítica':h.critica)}</small>`:''}</td><td>${esc(h.antiguedad||'—')}</td><td>${esc(h.estado)}</td></tr>`).join('')}</tbody></table></div>`;
 });
 if(GH.repo&&GH.tok)setTimeout(()=>$('#ghConn').click(),300);
 
@@ -572,7 +625,8 @@ const hook=(zone,input,fn,st)=>{
   ['dragleave','drop'].forEach(t=>z.addEventListener(t,e=>{e.preventDefault();z.classList.remove('drag')}));
   z.addEventListener('drop',e=>go(e.dataTransfer.files[0]));
 };
-hook('#upA','#fA',loadAsis,'#stA');hook('#upL','#fL',loadLeon,'#stL');
+hook('#upA','#fA',loadAsis,'#stA');hook('#upL','#fL',loadLeon,'#stL');hook('#upM','#fM',loadMatriz,'#stM');
+{const L=store.get('leon',null),M=store.get('leonMap',null);if(L&&L.rows&&M){S.leon=L;S.map=M;try{leonReady()}catch(e){S.leon=null}}}
 }
 </script>
 </body>

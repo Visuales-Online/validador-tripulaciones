@@ -587,7 +587,14 @@ $('#xl').addEventListener('click',async()=>{if(!ROWS.length)return;const wb=XLSX
    Dónde se guarda: en Firebase (Firestore) cuando la página se abre desde GitHub Pages,
    o en el almacenamiento propio de la página cuando se abre dentro de Claude.
    Para usar Firebase pega aquí la configuración de tu app web (Firebase > Configuración del proyecto > Tus apps). */
-const FIREBASE_CONFIG=null;
+const FIREBASE_CONFIG={
+  apiKey:"AIzaSyD9mzjekdOwTad8pdYnir4lueiodxbOC8U",
+  authDomain:"validador-tripulaciones.firebaseapp.com",
+  projectId:"validador-tripulaciones",
+  storageBucket:"validador-tripulaciones.firebasestorage.app",
+  messagingSenderId:"181138543340",
+  appId:"1:181138543340:web:4e90a94a2de61e28678bc9"
+};
 const GH={rows:[],day:null};
 const ghSt=(m,c='')=>{const e=$('#ghSt');e.textContent=m;e.className='ghst '+c};
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;

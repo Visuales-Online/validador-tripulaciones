@@ -97,6 +97,21 @@ button{cursor:pointer}
 .kpi strong{font-family:"Inter Tight",sans-serif;font-size:clamp(28px,3.4vw,40px);line-height:1.1}
 .kpi.bad strong{color:var(--bad)}.kpi.ok strong{color:var(--ok)}.kpi.warn strong{color:var(--warn)}
 .empty{color:var(--mut);padding:28px 0;font-size:17px}
+.bd-wrap{margin-top:22px}
+.bd-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:10px}
+.bd-top h2{font-size:22px}
+#bdSum{font-size:14px;color:var(--mut);margin-right:auto}
+#bdSum b{font-weight:600}
+.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px}
+.tile{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:6px 8px;min-height:44px;font-size:12.5px;line-height:1.3}
+.tile b{font-family:"Inter Tight",sans-serif;font-size:15px;letter-spacing:.02em}
+.tile span{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tile em{font-style:normal;font-weight:600}
+.tile.s-bad{border-left-color:var(--bad);background:var(--badbg)}.tile.s-bad em{color:var(--bad)}
+.tile.s-warn{border-left-color:var(--warn)}.tile.s-warn em{color:var(--warn)}
+.tile.s-ok{border-left-color:var(--ok)}.tile.s-ok em{color:var(--ok)}
+.tile.s-n em{color:var(--mut)}
+.route.flash{outline:3px solid #ff6f59;outline-offset:2px}
 .miss{margin-top:14px;border:1.5px solid var(--warn);border-radius:12px;padding:10px 16px;background:var(--warnbg)}
 .miss summary{cursor:pointer;font-weight:600;color:var(--warn);min-height:30px;padding-top:2px}
 .miss p{font-size:14.5px;margin:6px 0 10px}
@@ -104,6 +119,11 @@ button{cursor:pointer}
 <section class="band" style="padding-bottom:0"><div class="wrap">
   <div id="empty" class="empty">Carga la asistencia del día (y la base del León la primera vez) para ver la validación. La herramienta funciona solo en tu navegador: ningún dato sale de tu equipo.</div>
   <div class="kpis" id="kpis" hidden></div>
+  <div class="bd-wrap" id="bdWrap" hidden>
+    <div class="bd-top"><h2>Tablero de salida</h2><span id="bdSum"></span>
+      <div class="seg" id="ord"><button data-o="prio" aria-pressed="true">Más crítico primero</button><button data-o="orig" aria-pressed="false">Como salieron</button></div></div>
+    <div class="board" id="board"></div>
+  </div>
   <details class="miss" id="miss" hidden><summary id="missSum"></summary>
     <p>Su nombre en la asistencia no aparece en la base del León: puede ser personal nuevo que aún no está cargado, alguien de otra operación o un nombre escrito muy distinto. Sin estar en la base no se puede validar su antigüedad.</p>
     <div class="scroll"><table class="ht"><thead><tr><th>Rol</th><th>Nombre en la asistencia</th><th>Placa</th><th>Destino</th></tr></thead><tbody id="missBody"></tbody></table></div>
@@ -271,7 +291,7 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 
 /* Matriz de criticidad CD Villavicencio, julio 2026 (830 rutas): nivel por destino, % de rutas alta */
 const MATRIZ_BASE={fuente:'Matriz julio 2026 · 830 rutas',dest:{VILLANUEVA:['ALTA',49,49],PARATEBUENO:['ALTA',16,16],GUAYABETAL:['ALTA',4,4],'EL DORADO':['ALTA',3,3],'EL JAPON':['ALTA',2,2],VILLAVICENCIO:['MEDIA',6,466],ACACIAS:['MEDIA',0,102],RESTREPO:['MEDIA',0,40],GRANADA:['MEDIA',0,39],GUAMAL:['MEDIA',0,21],'BARRANCA DE UPIA':['MEDIA',0,19],'CASTILLA LA NUEVA':['MEDIA',0,18],'SAN MARTIN':['MEDIA',0,18],MEDINA:['MEDIA',0,12],CUMARAL:['MEDIA',0,7],APIAY:['MEDIA',0,5],CUBARRAL:['MEDIA',0,5],'ALTO POMPEYA':['MEDIA',0,1],BARCELONA:['MEDIA',0,1],MAYA:['MEDIA',0,1],'SANTA CECILIA':['MEDIA',0,1]}};
-const S={asis:[],leon:null,map:{},matriz:store.get('matriz',null)||MATRIZ_BASE,lvOver:store.get('lvOver',{}),over:store.get('over',{}),filter:'all',q:'',minA:0,minM:0};
+const S={asis:[],leon:null,map:{},matriz:store.get('matriz',null)||MATRIZ_BASE,lvOver:store.get('lvOver',{}),over:store.get('over',{}),filter:'all',q:'',order:store.get('order','prio'),minA:0,minM:0};
 const okN=(v,d)=>Number.isFinite(+v)&&+v>0?Math.round(+v):d;S.minA=okN(store.get('minA',12),12);S.minM=(v=>Number.isFinite(+v)&&+v>=0&&v!==''&&v!==null?Math.round(+v):6)(store.get('minM',6));
 const LV_TXT={ALTA:'Crítica alta',MEDIA:'Crítica media',SIN:'Sin evaluar',NINGUNA:'Sin requisito'};
 function level(sub){const o=S.lvOver[sub];if(o)return o;const d=S.matriz.dest[sub]||S.matriz.dest[sub.replace(/^(SAN|SANTA) /,'$1 ')];if(d)return d[0];
@@ -507,6 +527,10 @@ function pcell(x){
   return h+'</div>';
 }
 let ROWS=[];
+const dm=x=>x.c.p&&x.c.ten?x.c.ten.m+x.c.ten.d/31:-1;
+const rank=x=>x.cls==='bad'?0:(x.cls==='warn'||x.nal)?1:2;
+const prio=(a,b)=>rank(a)-rank(b)||dm(a)-dm(b)||b.nal-a.nal||a.r.sub.localeCompare(b.r.sub);
+function short(x){const c=x.c;if(!S.leon)return'';if(!c.p)return'No está en León';if(c.retired)return'Retirado';if(x.min&&c.ten&&c.ten.m<x.min)return`Le faltan ${x.min-c.ten.m} m`;if(c.roleBad)return'Revisar cargo';if(x.nal)return`${x.nal} ${x.nal>1?'novedades':'novedad'}`;return'OK'}
 function render(){
   cache.clear();
   if(!S.asis.length){return}
@@ -523,6 +547,13 @@ function render(){
   const cv=[...crew.values()];const found=cv.filter(p=>p.p).length;
   $('#kpis').hidden=!S.leon;
   $('#kpis').innerHTML=[['Rutas en asistencia',ROWS.length,''],['Crítica alta',crit.length,''],['Conductores que cumplen',okc.length,'ok'],['Rutas que no cumplen',bad.length,'bad'],['Personas encontradas',`${found}/${cv.length}`,''],['No están en el León',cv.length-found,'warn'],['Cargo distinto al rol',cv.filter(p=>p.roleBad).length,'warn']].map(([l,v,c])=>`<div class="kpi ${c}"><span>${l}</span><strong>${v}</strong></div>`).join('');
+  ROWS.forEach((x,i)=>x.i=i);
+  const ordAll=[...ROWS].sort(S.order==='orig'?(a,b)=>a.i-b.i:prio);
+  const nb=ROWS.filter(x=>x.cls==='bad').length,nw=ROWS.filter(x=>x.cls!=='bad'&&(x.cls==='warn'||x.nal)).length;
+  $('#bdWrap').hidden=!S.leon;
+  $('#bdSum').innerHTML=`${ROWS.length} placas · <b style="color:var(--bad)">${nb} no cumplen</b> · <b style="color:var(--warn)">${nw} con novedad</b> · <b style="color:var(--ok)">${ROWS.length-nb-nw} sin novedad</b>`;
+  $('#board').innerHTML=ordAll.map(x=>{const sc=x.cls==='bad'?'bad':(x.cls==='warn'||x.nal)?'warn':x.cls==='ok'?'ok':'n';
+    return`<button class="tile s-${sc}" data-i="${x.i}" title="${esc(title(x.r.sub)+' · '+x.st)}"><b>${esc(x.r.veh.replace(/^CO/,'')||'—')}</b><span>${esc(title(x.r.sub))}</span><span>Cond. ${x.c.ten?esc(x.c.ten.m>=12?Math.floor(x.c.ten.m/12)+' a '+x.c.ten.m%12+' m':x.c.ten.m+' m'):'—'}</span><em>${esc(short(x))}</em></button>`}).join('');
   const MISS=[];ROWS.forEach(x=>[x.c,x.rr,x.ax].forEach(p=>{if(p.name&&S.leon&&!p.p)MISS.push([p.role,p.name,x.r.veh.replace(/^CO/,''),title(x.r.sub)])}));
   window.__miss=MISS;$('#miss').hidden=!MISS.length;
   $('#missSum').textContent=`${MISS.length} ${MISS.length===1?'persona no está':'personas no están'} en la base del León: ver quiénes`;
@@ -530,9 +561,14 @@ function render(){
   const q=norm(S.q);
   const list=ROWS.filter(x=>S.filter==='all'||(S.filter==='bad'&&x.cls==='bad')||(S.filter==='al'&&x.nal)||(S.filter==='crit'&&x.crit))
     .filter(x=>!q||norm([x.r.dt,x.r.veh,x.r.sub,x.r.con,x.r.rr,x.r.aux].join(' ')).includes(q))
-    .sort((a,b)=>(b.cls==='bad')-(a.cls==='bad')||b.crit-a.crit||(b.cls==='warn')-(a.cls==='warn')||b.nal-a.nal||a.r.sub.localeCompare(b.r.sub));
-  $('#tbl').innerHTML=list.length?list.map(x=>`<article class="route s-${x.cls}"><div class="rh">${x.r.veh?`<span class="plate">${esc(x.r.veh.replace(/^CO/,''))}</span>`:''}<span class="sub">${esc(title(x.r.sub))}</span><span class="crit-tag ${x.lv==='ALTA'?'':x.lv==='MEDIA'?'m':x.lv==='SIN'?'s':'n'}">${LV_TXT[x.lv]} · ${x.min?x.min+' m':'sin mínimo'}</span><span class="dt">DT ${esc(x.r.dt)}</span>${x.r.cli?`<span class="cl">${esc(x.r.cli)} ${x.r.cli==='1'?'cliente':'clientes'}</span>`:''}${x.r.via&&x.r.via!=='1'?`<span class="cl">Viaje ${esc(x.r.via)}</span>`:trips.get(x.r.veh)>1?`<span class="cl">${trips.get(x.r.veh)} viajes hoy</span>`:''}${x.nal?`<span class="na">${x.nal} ${x.nal>1?'alertas':'alerta'}</span>`:''}<span class="badge b-${x.cls}">${esc(x.st)}</span></div><div class="crew">${pcell(x.c)}${pcell(x.rr)}${pcell(x.ax)}</div></article>`).join(''):'<p class="empty">Ninguna ruta coincide con el filtro.</p>';
+    .sort(S.order==='orig'?(a,b)=>a.i-b.i:prio);
+  $('#tbl').innerHTML=list.length?list.map(x=>`<article class="route s-${x.cls}" id="r-${x.i}"><div class="rh">${x.r.veh?`<span class="plate">${esc(x.r.veh.replace(/^CO/,''))}</span>`:''}<span class="sub">${esc(title(x.r.sub))}</span><span class="crit-tag ${x.lv==='ALTA'?'':x.lv==='MEDIA'?'m':x.lv==='SIN'?'s':'n'}">${LV_TXT[x.lv]} · ${x.min?x.min+' m':'sin mínimo'}</span><span class="dt">DT ${esc(x.r.dt)}</span>${x.r.cli?`<span class="cl">${esc(x.r.cli)} ${x.r.cli==='1'?'cliente':'clientes'}</span>`:''}${x.r.via&&x.r.via!=='1'?`<span class="cl">Viaje ${esc(x.r.via)}</span>`:trips.get(x.r.veh)>1?`<span class="cl">${trips.get(x.r.veh)} viajes hoy</span>`:''}${x.nal?`<span class="na">${x.nal} ${x.nal>1?'alertas':'alerta'}</span>`:''}<span class="badge b-${x.cls}">${esc(x.st)}</span></div><div class="crew">${pcell(x.c)}${pcell(x.rr)}${pcell(x.ax)}</div></article>`).join(''):'<p class="empty">Ninguna ruta coincide con el filtro.</p>';
 }
+$('#ord').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===S.order));
+$('#ord').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.order=b.dataset.o;store.set('order',S.order);$('#ord').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
+$('#board').addEventListener('click',e=>{const t=e.target.closest('.tile');if(!t)return;let el=$('#r-'+t.dataset.i);
+  if(!el){S.filter='all';S.q='';$('#q').value='';$('#seg').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.f==='all'));render();el=$('#r-'+t.dataset.i)}
+  if(el){el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600)}});
 $('#missCp').addEventListener('click',async()=>{const t=[['Rol','Nombre','Placa','Destino'],...(window.__miss||[])].map(r=>r.join('\t')).join('\n');try{await navigator.clipboard.writeText(t);toast('Lista copiada')}catch(e){toast('No se pudo copiar en este visor')}});
 $('#tbl').addEventListener('change',e=>{const s=e.target.closest('select[data-n]');if(!s)return;if(s.value)S.over[s.dataset.n]=s.value;else delete S.over[s.dataset.n];store.set('over',S.over);render()});
 $('#seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.filter=b.dataset.f;$('#seg').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
@@ -562,9 +598,9 @@ const csvCell=v=>{v=String(v??'');return/[",\n;]/.test(v)?'"'+v.replace(/"/g,'""
 function parseCSV(t){const out=[];let row=[],cur='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}else if(c==='"')q=true;else if(c===','){row.push(cur);cur=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(cur);cur='';if(row.length>1||row[0])out.push(row);row=[]}else cur+=c}if(cur||row.length){row.push(cur);out.push(row)}return out}
 const b64=s=>{const b=new TextEncoder().encode(s);let r='';for(let i=0;i<b.length;i+=8192)r+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(r)};
 async function gh(path,opt={},raw=false){
-  const h={'Accept':raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
+  const h={'Accept':raw?'application/vnd.github.raw+json':'application/vnd.github+json'};
   if(GH.tok)h.Authorization='Bearer '+GH.tok;if(opt.body)h['Content-Type']='application/json';
-  const r=await fetch(`https://api.github.com/repos/${GH.repo}/${path}`,{...opt,headers:h,cache:'no-store'});
+  let r;try{r=await fetch(`https://api.github.com/repos/${GH.repo}/${path}${raw||opt.method?'':(path.includes('?')?'&':'?')+'t='+Date.now()}`,{...opt,headers:h})}catch(e){throw new Error('no hay conexión con GitHub desde este equipo. Revisa el internet o si la red de la empresa bloquea api.github.com')}
   if(r.status===404)return null;
   if(!r.ok){let m='';try{m=(await r.json()).message}catch(e){}throw new Error(r.status===401?'Token inválido o vencido':r.status===403?'El token no tiene permiso sobre este repositorio':m||('Error '+r.status))}
   return raw?r.text():r.json();
@@ -583,8 +619,9 @@ $('#ghForm').addEventListener('submit',async e=>{
   GH.repo=$('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,'');GH.branch=$('#ghBranch').value.trim()||'main';GH.tok=$('#ghTok').value.trim();
   store.set('ghRepo',GH.repo);store.set('ghBranch',GH.branch);store.set('ghTok',GH.tok);
   if(!/^[\w.-]+\/[\w.-]+$/.test(GH.repo)){ghSt('Escribe el repositorio como usuario/repositorio','err');return}
+  if(!GH.tok){ghSt('','err');$('#ghSt').innerHTML='<b>Falta el token.</b> Es una clave que te da GitHub para que esta página pueda guardar en tu repositorio privado. '+ghHelp;$('#ghTok').focus();return}
   ghSt('Conectando…');
-  try{const info=await gh('');if(!info)throw new Error('No encuentro el repositorio (o el token no tiene acceso)');
+  try{const info=await gh('');if(!info)throw new Error('GitHub no muestra el repositorio con ese token: revisa que el token incluya validador-tripulaciones-datos');
     await loadHist();GH.ok=true;$('#ghSave').disabled=false;
     ghSt(`Conectado a ${GH.repo}${info.private?' (privado)':' (público: cualquiera puede ver los datos guardados)'} · ${new Set(GH.rows.map(r=>r.fecha)).size} días guardados`,info.private?'ok':'err')}
   catch(err){ghSt('No se pudo conectar: '+(err.message||err),'err')}

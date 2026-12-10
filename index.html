@@ -71,7 +71,7 @@ button{cursor:pointer}
   <div class="params">
     <label>Fecha de corte<input type="date" id="pDate"></label>
     <label>Mínimo crítica alta (meses)<input type="number" id="pMinA" min="1" max="120" value="12"></label>
-    <label>Mínimo crítica media (meses)<input type="number" id="pMinM" min="1" max="120" value="6"></label>
+    <label>Mínimo crítica media (meses)<input type="number" id="pMinM" min="0" max="120" value="6"></label>
   </div>
 </div></header>
 
@@ -272,7 +272,7 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 /* Matriz de criticidad CD Villavicencio, julio 2026 (830 rutas): nivel por destino, % de rutas alta */
 const MATRIZ_BASE={fuente:'Matriz julio 2026 · 830 rutas',dest:{VILLANUEVA:['ALTA',49,49],PARATEBUENO:['ALTA',16,16],GUAYABETAL:['ALTA',4,4],'EL DORADO':['ALTA',3,3],'EL JAPON':['ALTA',2,2],VILLAVICENCIO:['MEDIA',6,466],ACACIAS:['MEDIA',0,102],RESTREPO:['MEDIA',0,40],GRANADA:['MEDIA',0,39],GUAMAL:['MEDIA',0,21],'BARRANCA DE UPIA':['MEDIA',0,19],'CASTILLA LA NUEVA':['MEDIA',0,18],'SAN MARTIN':['MEDIA',0,18],MEDINA:['MEDIA',0,12],CUMARAL:['MEDIA',0,7],APIAY:['MEDIA',0,5],CUBARRAL:['MEDIA',0,5],'ALTO POMPEYA':['MEDIA',0,1],BARCELONA:['MEDIA',0,1],MAYA:['MEDIA',0,1],'SANTA CECILIA':['MEDIA',0,1]}};
 const S={asis:[],leon:null,map:{},matriz:store.get('matriz',null)||MATRIZ_BASE,lvOver:store.get('lvOver',{}),over:store.get('over',{}),filter:'all',q:'',minA:0,minM:0};
-const okN=(v,d)=>Number.isFinite(+v)&&+v>0?Math.round(+v):d;S.minA=okN(store.get('minA',12),12);S.minM=okN(store.get('minM',6),6);
+const okN=(v,d)=>Number.isFinite(+v)&&+v>0?Math.round(+v):d;S.minA=okN(store.get('minA',12),12);S.minM=(v=>Number.isFinite(+v)&&+v>=0&&v!==''&&v!==null?Math.round(+v):6)(store.get('minM',6));
 const LV_TXT={ALTA:'Crítica alta',MEDIA:'Crítica media',SIN:'Sin evaluar',NINGUNA:'Sin requisito'};
 function level(sub){const o=S.lvOver[sub];if(o)return o;const d=S.matriz.dest[sub]||S.matriz.dest[sub.replace(/^(SAN|SANTA) /,'$1 ')];if(d)return d[0];
   const k=Object.keys(S.matriz.dest).find(k=>sub.includes(k)||k.includes(sub));return k?S.matriz.dest[k][0]:'SIN'}
@@ -280,7 +280,7 @@ const reqMin=lv=>lv==='ALTA'?S.minA:lv==='NINGUNA'?0:S.minM;
 const td=new Date();
 $('#pDate').value=`${td.getFullYear()}-${String(td.getMonth()+1).padStart(2,'0')}-${String(td.getDate()).padStart(2,'0')}`;
 $('#pMinA').value=S.minA;$('#pMinM').value=S.minM;
-['#pMinA','#pMinM'].forEach(id=>$(id).addEventListener('blur',e=>{if(!(+e.target.value>0))e.target.value=id==='#pMinA'?S.minA:S.minM}));
+$('#pMinA').addEventListener('blur',e=>{if(!(+e.target.value>0))e.target.value=S.minA});$('#pMinM').addEventListener('blur',e=>{if(e.target.value===''||!(+e.target.value>=0))e.target.value=S.minM});
 
 /* ---------- normalización de nombres y fechas ---------- */
 const norm=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
@@ -420,9 +420,9 @@ function buildChips(){
   const cnt={};S.asis.forEach(r=>cnt[r.sub]=(cnt[r.sub]||0)+1);
   const subs=Object.keys(cnt).sort((x,y)=>['ALTA','MEDIA','SIN','NINGUNA'].indexOf(level(x))-['ALTA','MEDIA','SIN','NINGUNA'].indexOf(level(y))||cnt[y]-cnt[x]);
   $('#critSec').hidden=false;
-  $('#chips').innerHTML=subs.map(s=>{const lv=level(s);const d=S.matriz.dest[s];return`<button class="chip lv-${lv}${S.lvOver[s]?' ovr':''}" data-s="${esc(s)}" title="${d?`${d[2]} rutas en la matriz, ${d[1]} crítica alta`:'No está en la matriz'}">${esc(title(s))} <em>${cnt[s]}</em> <i>${LV_TXT[lv]} · ${reqMin(lv)} m</i></button>`}).join('');
+  $('#chips').innerHTML=subs.map(s=>{const lv=level(s);const d=S.matriz.dest[s];return`<button class="chip lv-${lv}${S.lvOver[s]?' ovr':''}" data-s="${esc(s)}" title="${d?`${d[2]} rutas en la matriz, ${d[1]} crítica alta`:'No está en la matriz'}">${esc(title(s))} <em>${cnt[s]}</em> <i>${LV_TXT[lv]} · ${reqMin(lv)?reqMin(lv)+' m':'sin mínimo'}</i></button>`}).join('');
   const sin=subs.filter(s=>!S.matriz.dest[s]&&!S.lvOver[s]);
-  $('#critNote').textContent=`${S.matriz.fuente}. Toca un destino para cambiar su nivel si hoy aplica otro; el cambio se recuerda en este navegador.${sin.length?` Sin evaluar en la matriz: ${sin.map(title).join(', ')} (se les exige el mínimo de crítica media).`:''}`;
+  $('#critNote').textContent=`${S.matriz.fuente}. Toca un destino para cambiar su nivel si hoy aplica otro; el cambio se recuerda en este navegador.${sin.length?` Sin evaluar en la matriz: ${sin.map(title).join(', ')} (se les aplica el mínimo de crítica media).`:''}`;
 }
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const s=b.dataset.s;const seq=['ALTA','MEDIA','NINGUNA'];const cur=level(s);const nx=seq[(seq.indexOf(cur)+1)%seq.length];
   const base=S.matriz.dest[s]?S.matriz.dest[s][0]:'SIN';if(nx===base||(base==='SIN'&&nx==='MEDIA'&&false))delete S.lvOver[s];else S.lvOver[s]=nx;if(S.lvOver[s]===base)delete S.lvOver[s];
@@ -474,12 +474,12 @@ function evalRow(r){
   const lv=level(r.sub),min=reqMin(lv),crit=lv==='ALTA';const c=person(r.con,'Conductor'),rr=person(r.rr,'RR',r.tel),ax=person(r.aux,'Auxiliar');
   c.min=min;let st,cls;
   if(!S.leon){st='Falta base León';cls='n'}
-  else if(!min&&!c.roleBad){st='Sin requisito';cls='n'}
-  else if(!c.p||!c.ten){st='Conductor no validado';cls='bad'}
+  else if(!c.p){st='Conductor no está en el León';cls='bad'}
+  else if(!c.ten&&min){st='Conductor sin fecha de ingreso';cls='bad'}
   else if(c.retired){st='Conductor retirado';cls='bad'}
-  else if(c.ten.m<min){st=`No cumple: requiere ${min} m`;cls='bad'}
+  else if(min&&c.ten.m<min){st=`No cumple: requiere ${min} m`;cls='bad'}
   else if(c.roleBad){st=crit?'Conductor sin cargo de conductor':'Revisar cargo conductor';cls=crit?'bad':'warn'}
-  else{st='Cumple';cls='ok'}
+  else{st=min?'Cumple':'Cumple (sin mínimo)';cls='ok'}
   return{r,lv,min,crit,c,rr,ax,st,cls};
 }
 const title=s=>String(s??'').trim().replace(/\s+/g,' ').toLocaleLowerCase('es').replace(/(^|[\s-])(\p{L})/gu,(m,a,c)=>a+c.toLocaleUpperCase('es'));
@@ -531,7 +531,7 @@ function render(){
   const list=ROWS.filter(x=>S.filter==='all'||(S.filter==='bad'&&x.cls==='bad')||(S.filter==='al'&&x.nal)||(S.filter==='crit'&&x.crit))
     .filter(x=>!q||norm([x.r.dt,x.r.veh,x.r.sub,x.r.con,x.r.rr,x.r.aux].join(' ')).includes(q))
     .sort((a,b)=>(b.cls==='bad')-(a.cls==='bad')||b.crit-a.crit||(b.cls==='warn')-(a.cls==='warn')||b.nal-a.nal||a.r.sub.localeCompare(b.r.sub));
-  $('#tbl').innerHTML=list.length?list.map(x=>`<article class="route s-${x.cls}"><div class="rh">${x.r.veh?`<span class="plate">${esc(x.r.veh.replace(/^CO/,''))}</span>`:''}<span class="sub">${esc(title(x.r.sub))}</span><span class="crit-tag ${x.lv==='ALTA'?'':x.lv==='MEDIA'?'m':x.lv==='SIN'?'s':'n'}">${LV_TXT[x.lv]}${x.min?' · '+x.min+' m':''}</span><span class="dt">DT ${esc(x.r.dt)}</span>${x.r.cli?`<span class="cl">${esc(x.r.cli)} ${x.r.cli==='1'?'cliente':'clientes'}</span>`:''}${x.r.via&&x.r.via!=='1'?`<span class="cl">Viaje ${esc(x.r.via)}</span>`:trips.get(x.r.veh)>1?`<span class="cl">${trips.get(x.r.veh)} viajes hoy</span>`:''}${x.nal?`<span class="na">${x.nal} ${x.nal>1?'alertas':'alerta'}</span>`:''}<span class="badge b-${x.cls}">${esc(x.st)}</span></div><div class="crew">${pcell(x.c)}${pcell(x.rr)}${pcell(x.ax)}</div></article>`).join(''):'<p class="empty">Ninguna ruta coincide con el filtro.</p>';
+  $('#tbl').innerHTML=list.length?list.map(x=>`<article class="route s-${x.cls}"><div class="rh">${x.r.veh?`<span class="plate">${esc(x.r.veh.replace(/^CO/,''))}</span>`:''}<span class="sub">${esc(title(x.r.sub))}</span><span class="crit-tag ${x.lv==='ALTA'?'':x.lv==='MEDIA'?'m':x.lv==='SIN'?'s':'n'}">${LV_TXT[x.lv]} · ${x.min?x.min+' m':'sin mínimo'}</span><span class="dt">DT ${esc(x.r.dt)}</span>${x.r.cli?`<span class="cl">${esc(x.r.cli)} ${x.r.cli==='1'?'cliente':'clientes'}</span>`:''}${x.r.via&&x.r.via!=='1'?`<span class="cl">Viaje ${esc(x.r.via)}</span>`:trips.get(x.r.veh)>1?`<span class="cl">${trips.get(x.r.veh)} viajes hoy</span>`:''}${x.nal?`<span class="na">${x.nal} ${x.nal>1?'alertas':'alerta'}</span>`:''}<span class="badge b-${x.cls}">${esc(x.st)}</span></div><div class="crew">${pcell(x.c)}${pcell(x.rr)}${pcell(x.ax)}</div></article>`).join(''):'<p class="empty">Ninguna ruta coincide con el filtro.</p>';
 }
 $('#missCp').addEventListener('click',async()=>{const t=[['Rol','Nombre','Placa','Destino'],...(window.__miss||[])].map(r=>r.join('\t')).join('\n');try{await navigator.clipboard.writeText(t);toast('Lista copiada')}catch(e){toast('No se pudo copiar en este visor')}});
 $('#tbl').addEventListener('change',e=>{const s=e.target.closest('select[data-n]');if(!s)return;if(s.value)S.over[s.dataset.n]=s.value;else delete S.over[s.dataset.n];store.set('over',S.over);render()});
@@ -539,7 +539,7 @@ $('#seg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
 $('#q').addEventListener('input',e=>{S.q=e.target.value;render()});
 $('#pDate').addEventListener('change',render);
 $('#pMinA').addEventListener('input',e=>{if(!(+e.target.value>0))return;S.minA=Math.round(+e.target.value);store.set('minA',S.minA);buildChips();render()});
-$('#pMinM').addEventListener('input',e=>{if(!(+e.target.value>0))return;S.minM=Math.round(+e.target.value);store.set('minM',S.minM);buildChips();render()});
+$('#pMinM').addEventListener('input',e=>{if(e.target.value===''||!(+e.target.value>=0))return;S.minM=Math.round(+e.target.value);store.set('minM',S.minM);buildChips();render()});
 
 /* ---------- exportar ---------- */
 function exportRows(){
@@ -621,15 +621,15 @@ function renderHist(){
   const byDay=new Map();GH.rows.forEach(r=>{if(!byDay.has(r.fecha))byDay.set(r.fecha,[]);byDay.get(r.fecha).push(r)});
   const days=[...byDay.keys()].sort().reverse();
   if(!GH.day||!byDay.has(GH.day))GH.day=days[0]||null;
-  $('#days').innerHTML=days.length?days.map(d=>{const rs=byDay.get(d);const rt=new Map();rs.forEach(r=>rt.set(r.dt+'|'+r.vehiculo,r));const v=[...rt.values()];const bad=v.filter(r=>/No cumple|no validado|No validado|sin cargo|retirado/.test(r.estado)).length;const [y,m,dd]=d.split('-');
+  $('#days').innerHTML=days.length?days.map(d=>{const rs=byDay.get(d);const rt=new Map();rs.forEach(r=>rt.set(r.dt+'|'+r.vehiculo,r));const v=[...rt.values()];const bad=v.filter(r=>/No cumple|no validado|No validado|no está en el León|sin fecha|sin cargo|retirado/.test(r.estado)).length;const [y,m,dd]=d.split('-');
     return`<button class="day" data-d="${esc(d)}" aria-pressed="${d===GH.day}"><b>${dd}/${m}/${y}</b><span>${v.length} rutas</span><span class="x">${bad?bad+' no cumplen':''}</span></button>`}).join(''):'<p class="empty">Aún no hay días guardados. Valida la asistencia y usa Guardar salida del día.</p>';
   const rs=GH.day?byDay.get(GH.day):[];
   if(!rs||!rs.length){$('#dayView').innerHTML='';return}
   const rt=new Map();rs.forEach(r=>{const k=r.dt+'|'+r.vehiculo;if(!rt.has(k))rt.set(k,{r,crew:{}});rt.get(k).crew[r.rol]=r});
   const pc=p=>p?`${esc(title(p.nombre))}<small>${p.antiguedad?esc(p.antiguedad):'sin datos en León'}${p.alertas?' · '+esc(p.alertas):''}</small>`:'—';
-  const list=[...rt.values()].sort((a,b)=>(/No cumple|no validado|No validado|sin cargo|retirado/.test(b.r.estado))-(/No cumple|no validado|No validado|sin cargo|retirado/.test(a.r.estado))||String(a.r.critica).localeCompare(String(b.r.critica))||a.r.subdestino.localeCompare(b.r.subdestino));
+  const list=[...rt.values()].sort((a,b)=>(/No cumple|no validado|No validado|no está en el León|sin fecha|sin cargo|retirado/.test(b.r.estado))-(/No cumple|no validado|No validado|no está en el León|sin fecha|sin cargo|retirado/.test(a.r.estado))||String(a.r.critica).localeCompare(String(b.r.critica))||a.r.subdestino.localeCompare(b.r.subdestino));
   const [y,m,dd]=GH.day.split('-');
-  $('#dayView').innerHTML=`<h3>Salida del ${dd}/${m}/${y}</h3><div class="scroll"><table class="ht"><thead><tr><th>Placa / DT</th><th>Subdestino</th><th>Estado</th><th>Conductor</th><th>RR</th><th>Auxiliar</th></tr></thead><tbody>${list.map(x=>`<tr class="${/No cumple|no validado|No validado|sin cargo|retirado/.test(x.r.estado)?'bad':''}"><td>${esc(x.r.vehiculo.replace(/^CO/,''))}<small>${esc(x.r.dt)}</small></td><td>${esc(title(x.r.subdestino))}${x.r.critica&&x.r.critica!=='NO'?`<small>${esc(x.r.critica==='SI'?'Ruta crítica':x.r.critica)}</small>`:''}</td><td>${esc(x.r.estado)}</td><td>${pc(x.crew.Conductor)}</td><td>${pc(x.crew.RR)}</td><td>${pc(x.crew.Auxiliar)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('#dayView').innerHTML=`<h3>Salida del ${dd}/${m}/${y}</h3><div class="scroll"><table class="ht"><thead><tr><th>Placa / DT</th><th>Subdestino</th><th>Estado</th><th>Conductor</th><th>RR</th><th>Auxiliar</th></tr></thead><tbody>${list.map(x=>`<tr class="${/No cumple|no validado|No validado|no está en el León|sin fecha|sin cargo|retirado/.test(x.r.estado)?'bad':''}"><td>${esc(x.r.vehiculo.replace(/^CO/,''))}<small>${esc(x.r.dt)}</small></td><td>${esc(title(x.r.subdestino))}${x.r.critica&&x.r.critica!=='NO'?`<small>${esc(x.r.critica==='SI'?'Ruta crítica':x.r.critica)}</small>`:''}</td><td>${esc(x.r.estado)}</td><td>${pc(x.crew.Conductor)}</td><td>${pc(x.crew.RR)}</td><td>${pc(x.crew.Auxiliar)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 $('#days').addEventListener('click',e=>{const b=e.target.closest('.day');if(!b)return;GH.day=b.dataset.d;renderHist()});
 $('#pq').addEventListener('input',e=>{
@@ -638,7 +638,7 @@ $('#pq').addEventListener('input',e=>{
   const hits=GH.rows.filter(r=>norm(r.nombre+' '+r.nombre_leon).includes(q)||(r.cedula&&r.cedula.includes(q))).sort((a,b)=>b.fecha.localeCompare(a.fecha));
   if(!hits.length){box.innerHTML='<p>Sin salidas registradas para esa búsqueda.</p>';return}
   const ppl=new Set(hits.map(h=>h.cedula||norm(h.nombre)));const cnt={};hits.forEach(h=>cnt[h.rol]=(cnt[h.rol]||0)+1);
-  box.innerHTML=`<p><b>${hits.length} salidas</b>${ppl.size>1?` de ${ppl.size} personas`:''} · ${Object.entries(cnt).map(([k,v])=>`${v} como ${k}`).join(', ')} · en crítica alta: ${hits.filter(h=>h.critica==='SI'||h.critica==='Crítica alta').length}</p><div class="scroll"><table class="ht"><thead><tr><th>Fecha</th><th>Persona</th><th>Rol</th><th>Placa</th><th>Subdestino</th><th>Antigüedad</th><th>Estado ruta</th></tr></thead><tbody>${hits.slice(0,200).map(h=>`<tr class="${/No cumple|no validado|No validado|sin cargo|retirado/.test(h.estado)?'bad':''}"><td style="white-space:nowrap">${esc(h.fecha.split('-').reverse().join('/'))}</td><td>${esc(title(h.nombre))}</td><td>${esc(h.rol)}</td><td>${esc(h.vehiculo.replace(/^CO/,''))}</td><td>${esc(title(h.subdestino))}${h.critica&&h.critica!=='NO'?`<small>${esc(h.critica==='SI'?'Crítica':h.critica)}</small>`:''}</td><td>${esc(h.antiguedad||'—')}</td><td>${esc(h.estado)}</td></tr>`).join('')}</tbody></table></div>`;
+  box.innerHTML=`<p><b>${hits.length} salidas</b>${ppl.size>1?` de ${ppl.size} personas`:''} · ${Object.entries(cnt).map(([k,v])=>`${v} como ${k}`).join(', ')} · en crítica alta: ${hits.filter(h=>h.critica==='SI'||h.critica==='Crítica alta').length}</p><div class="scroll"><table class="ht"><thead><tr><th>Fecha</th><th>Persona</th><th>Rol</th><th>Placa</th><th>Subdestino</th><th>Antigüedad</th><th>Estado ruta</th></tr></thead><tbody>${hits.slice(0,200).map(h=>`<tr class="${/No cumple|no validado|No validado|no está en el León|sin fecha|sin cargo|retirado/.test(h.estado)?'bad':''}"><td style="white-space:nowrap">${esc(h.fecha.split('-').reverse().join('/'))}</td><td>${esc(title(h.nombre))}</td><td>${esc(h.rol)}</td><td>${esc(h.vehiculo.replace(/^CO/,''))}</td><td>${esc(title(h.subdestino))}${h.critica&&h.critica!=='NO'?`<small>${esc(h.critica==='SI'?'Crítica':h.critica)}</small>`:''}</td><td>${esc(h.antiguedad||'—')}</td><td>${esc(h.estado)}</td></tr>`).join('')}</tbody></table></div>`;
 });
 let DB=null;
 async function loadHistDb(){

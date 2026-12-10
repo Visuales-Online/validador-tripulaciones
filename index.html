@@ -261,14 +261,8 @@ button{cursor:pointer}
 </style>
 <section class="band hist" id="histSec"><div class="wrap">
   <h2>Historial de salidas</h2>
-  <p>Guarda cada día cómo salieron las tripulaciones y consulta días anteriores o el historial de una persona. Se guarda una fila por tripulante con ruta, rol, antigüedad, estado y alertas; no se guardan celular, sangre ni EPS.</p>
-  <form class="gh" id="ghForm">
-    <label>Repositorio de datos<input id="ghRepo" placeholder="usuario/repositorio" autocomplete="off"></label>
-    <label>Rama<input id="ghBranch" value="main" autocomplete="off"></label>
-    <label>Token de GitHub<input id="ghTok" type="password" placeholder="github_pat_…" autocomplete="off"></label>
-    <button class="pri" id="ghConn">Conectar y cargar historial</button>
-  </form>
-  <div class="ghst" id="ghSt">El token se guarda solo en este navegador. Si aún no tienes token: <a href="https://github.com/settings/personal-access-tokens/new?name=Validador%20tripulaciones&amp;description=Guardar%20historial%20de%20salidas&amp;expires_in=none&amp;contents=write">créalo aquí</a>, en Repository access elige solo <b>validador-tripulaciones-datos</b>, deja Contents en Read and write, genera y pégalo arriba.</div>
+  <p>Guarda cada día cómo salieron las tripulaciones y consulta días anteriores o el historial de una persona. Se guarda una fila por tripulante con ruta, rol, antigüedad, estado y alertas; no se guardan cédula, celular, sangre ni EPS.</p>
+  <div class="ghst" id="ghSt">Conectando con el historial…</div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="pri" id="ghSave">Guardar salida del día</button></div>
   <div class="hgrid" id="hgrid" hidden>
     <div><div class="days" id="days"></div></div>
@@ -589,70 +583,32 @@ $('#xl').addEventListener('click',async()=>{if(!ROWS.length)return;const wb=XLSX
   if(DL){try{await DL.save({filename:fn,data:new Uint8Array(XLSX.write(wb,{type:'array',bookType:'xlsx'}))});toast('Excel descargado')}catch(e){if(e&&e.code!=='declined')toast('No se pudo descargar: usa Copiar tabla')}return}
   try{XLSX.writeFile(wb,fn);toast('Excel generado')}catch(e){toast('Este visor bloquea descargas: usa Copiar tabla')}});
 
-/* ---------- historial en GitHub ---------- */
-const GH={repo:store.get('ghRepo','cpedrazapa-boop/validador-tripulaciones-datos'),branch:store.get('ghBranch','main'),tok:store.get('ghTok',''),rows:[],day:null};
-$('#ghRepo').value=GH.repo;$('#ghBranch').value=GH.branch;$('#ghTok').value=GH.tok;
-const ghSt=(m,c='')=>{const e=$('#ghSt');e.textContent=m;e.className='ghst '+c};const ghHelp=$('#ghSt').innerHTML;
-const CSVH=['fecha','dt','vehiculo','subdestino','critica','requiere','estado','rol','nombre','nombre_leon','cedula','cargo','ingreso','meses','antiguedad','alertas','guardado'];
-const csvCell=v=>{v=String(v??'');return/[",\n;]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-function parseCSV(t){const out=[];let row=[],cur='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}else if(c==='"')q=true;else if(c===','){row.push(cur);cur=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(cur);cur='';if(row.length>1||row[0])out.push(row);row=[]}else cur+=c}if(cur||row.length){row.push(cur);out.push(row)}return out}
-const b64=s=>{const b=new TextEncoder().encode(s);let r='';for(let i=0;i<b.length;i+=8192)r+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(r)};
-async function gh(path,opt={},raw=false){
-  const h={'Accept':raw?'application/vnd.github.raw+json':'application/vnd.github+json'};
-  if(GH.tok)h.Authorization='Bearer '+GH.tok;if(opt.body)h['Content-Type']='application/json';
-  let r;try{r=await fetch(`https://api.github.com/repos/${GH.repo}/${path}${raw||opt.method?'':(path.includes('?')?'&':'?')+'t='+Date.now()}`,{...opt,headers:h})}catch(e){throw new Error('no hay conexión con GitHub desde este equipo. Revisa el internet o si la red de la empresa bloquea api.github.com')}
-  if(r.status===404)return null;
-  if(!r.ok){let m='';try{m=(await r.json()).message}catch(e){}throw new Error(r.status===401?'Token inválido o vencido':r.status===403?'El token no tiene permiso sobre este repositorio':m||('Error '+r.status))}
-  return raw?r.text():r.json();
-}
+/* ---------- historial de salidas ----------
+   Dónde se guarda: en Firebase (Firestore) cuando la página se abre desde GitHub Pages,
+   o en el almacenamiento propio de la página cuando se abre dentro de Claude.
+   Para usar Firebase pega aquí la configuración de tu app web (Firebase > Configuración del proyecto > Tus apps). */
+const FIREBASE_CONFIG=null;
+const GH={rows:[],day:null};
+const ghSt=(m,c='')=>{const e=$('#ghSt');e.textContent=m;e.className='ghst '+c};
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-async function loadHist(){
-  const br=encodeURIComponent(GH.branch);
-  const list=await gh(`contents/registro?ref=${br}`);
-  const files=(list||[]).filter(f=>/\.csv$/.test(f.name));
-  const rows=[];
-  for(const f of files){const t=await gh(`contents/registro/${encodeURIComponent(f.name)}?ref=${br}`,{},true);const p=parseCSV(t||'');const H=p.shift()||[];p.forEach(r=>{const o={};H.forEach((h,i)=>o[h]=r[i]??'');if(o.fecha)rows.push(o)})}
-  GH.rows=rows;renderHist();
-}
-$('#ghForm').addEventListener('submit',async e=>{
-  e.preventDefault();
-  GH.repo=$('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,'');GH.branch=$('#ghBranch').value.trim()||'main';GH.tok=$('#ghTok').value.trim();
-  store.set('ghRepo',GH.repo);store.set('ghBranch',GH.branch);store.set('ghTok',GH.tok);
-  if(!/^[\w.-]+\/[\w.-]+$/.test(GH.repo)){ghSt('Escribe el repositorio como usuario/repositorio','err');return}
-  if(!GH.tok){ghSt('','err');$('#ghSt').innerHTML='<b>Falta el token.</b> Es una clave que te da GitHub para que esta página pueda guardar en tu repositorio privado. '+ghHelp;$('#ghTok').focus();return}
-  ghSt('Conectando…');
-  try{const info=await gh('');if(!info)throw new Error('GitHub no muestra el repositorio con ese token: revisa que el token incluya validador-tripulaciones-datos');
-    await loadHist();GH.ok=true;$('#ghSave').disabled=false;
-    ghSt(`Conectado a ${GH.repo}${info.private?' (privado)':' (público: cualquiera puede ver los datos guardados)'} · ${new Set(GH.rows.map(r=>r.fecha)).size} días guardados`,info.private?'ok':'err')}
-  catch(err){ghSt('No se pudo conectar: '+(err.message||err),'err')}
-});
+let DB=null,DBK='';
 $('#ghSave').addEventListener('click',async()=>{
   const b=$('#ghSave');
   if(!ROWS.length||!S.leon){ghSt('Carga la asistencia y la base León antes de guardar','err');return}
-  if(!DB&&!GH.ok){ghSt('','err');$('#ghSt').innerHTML='Para guardar desde esta página primero pega tu token de GitHub y pulsa <b>Conectar y cargar historial</b> (una sola vez en este navegador). '+ghHelp;$('#ghTok').focus();return}
-  const f=$('#pDate').value;const mon=f.slice(0,7);const path=`registro/${mon}.csv`;const br=encodeURIComponent(GH.branch);
+  if(!DB){ghSt(DBK==='none'?'Esta versión no tiene dónde guardar: falta configurar Firebase.':'Todavía conectando con el historial, intenta en unos segundos.','err');return}
+  const f=$('#pDate').value;
   if(GH.rows.some(r=>r.fecha===f)&&b.dataset.sure!=='1'){b.dataset.sure='1';b.textContent=`Ya hay datos del ${f}: clic otra vez para reemplazar`;setTimeout(()=>{b.dataset.sure='';b.textContent='Guardar salida del día'},6000);return}
   b.dataset.sure='';b.disabled=true;b.textContent='Guardando…';
   try{
     const now=new Date();const stamp=`${ymd(now)} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-    const mine=ROWS.flatMap(x=>[x.c,x.rr,x.ax].filter(p=>p.name).map(p=>({fecha:f,dt:x.r.dt,vehiculo:x.r.veh,subdestino:x.r.sub,critica:LV_TXT[x.lv],requiere:x.min,estado:x.st,rol:p.role,nombre:p.name,nombre_leon:p.p?p.p.name:'',cedula:p.p?p.p.ced:'',cargo:p.p?p.p.car:'',ingreso:p.p?fmtD(p.p.ing):'',meses:p.ten?p.ten.m:'',antiguedad:p.ten?p.ten.txt:'',alertas:[...(p.name&&!p.p?['No está en el León']:[]),...p.al.map(a=>a[1])].join(' / '),guardado:stamp})));
-    if(DB){
-      await DB.doc('salidas/'+f).set({fecha:f,guardado:stamp,n:mine.length,rows:mine});
-      GH.rows=[...GH.rows.filter(r=>r.fecha!==f),...mine];GH.day=f;renderHist();
-      ghSt(`Guardado: ${ROWS.length} rutas y ${mine.length} tripulantes del ${f}`,'ok');toast('Salida del día guardada');
-      b.disabled=false;b.textContent='Guardar salida del día';return;
-    }
-    let sha,old=[];
-    const meta=await gh(`contents/${path}?ref=${br}`);
-    if(meta){sha=meta.sha;const t=await gh(`contents/${path}?ref=${br}`,{},true);const p=parseCSV(t||'');const H=p.shift()||[];old=p.map(r=>{const o={};H.forEach((h,i)=>o[h]=r[i]??'');return o}).filter(o=>o.fecha&&o.fecha!==f)}
-    const all=[...old,...mine].sort((a,c)=>a.fecha.localeCompare(c.fecha));
-    const txt=[CSVH.join(','),...all.map(o=>CSVH.map(h=>csvCell(o[h])).join(','))].join('\n')+'\n';
-    await gh(`contents/${path}`,{method:'PUT',body:JSON.stringify({message:`Salida de tripulaciones ${f}`,content:b64(txt),branch:GH.branch,...(sha?{sha}:{})})});
+    const mine=ROWS.flatMap(x=>[x.c,x.rr,x.ax].filter(p=>p.name).map(p=>({fecha:f,dt:x.r.dt,vehiculo:x.r.veh,subdestino:x.r.sub,critica:LV_TXT[x.lv],requiere:x.min,estado:x.st,rol:p.role,nombre:p.name,nombre_leon:p.p?p.p.name:'',cedula:'',cargo:p.p?p.p.car:'',ingreso:p.p?fmtD(p.p.ing):'',meses:p.ten?p.ten.m:'',antiguedad:p.ten?p.ten.txt:'',alertas:[...(p.name&&!p.p?['No está en el León']:[]),...p.al.map(a=>a[1])].join(' / '),guardado:stamp})));
+    await DB.save(f,{fecha:f,guardado:stamp,n:mine.length,rows:mine});
     GH.rows=[...GH.rows.filter(r=>r.fecha!==f),...mine];GH.day=f;renderHist();
-    ghSt(`Guardado: ${ROWS.length} rutas y ${mine.length} tripulantes del ${f} en ${path}`,'ok');toast('Salida del día guardada en GitHub');
-  }catch(err){ghSt('No se pudo guardar: '+(err.message||err),'err')}
+    ghSt(`Guardado: ${ROWS.length} rutas y ${mine.length} tripulantes del ${f}`,'ok');toast('Salida del día guardada');
+  }catch(err){ghSt('No se pudo guardar: '+fbErr(err),'err')}
   b.disabled=false;b.textContent='Guardar salida del día';
 });
+const fbErr=e=>{const c=String(e&&(e.code||e.message)||e);return/permission/i.test(c)?'Firebase no dio permiso. Revisa las reglas de Firestore (deben permitir leer y escribir en salidas).':/unavailable|network|offline/i.test(c)?'sin conexión con Firebase. Revisa el internet.':c};
 function renderHist(){
   $('#hgrid').hidden=false;
   const byDay=new Map();GH.rows.forEach(r=>{if(!byDay.has(r.fecha))byDay.set(r.fecha,[]);byDay.get(r.fecha).push(r)});
@@ -677,22 +633,30 @@ $('#pq').addEventListener('input',e=>{
   const ppl=new Set(hits.map(h=>h.cedula||norm(h.nombre)));const cnt={};hits.forEach(h=>cnt[h.rol]=(cnt[h.rol]||0)+1);
   box.innerHTML=`<p><b>${hits.length} salidas</b>${ppl.size>1?` de ${ppl.size} personas`:''} · ${Object.entries(cnt).map(([k,v])=>`${v} como ${k}`).join(', ')} · en crítica alta: ${hits.filter(h=>h.critica==='SI'||h.critica==='Crítica alta').length}</p><div class="scroll"><table class="ht"><thead><tr><th>Fecha</th><th>Persona</th><th>Rol</th><th>Placa</th><th>Subdestino</th><th>Antigüedad</th><th>Estado ruta</th></tr></thead><tbody>${hits.slice(0,200).map(h=>`<tr class="${/No cumple|no validado|No validado|no está en el León|sin fecha|sin cargo|retirado/.test(h.estado)?'bad':''}"><td style="white-space:nowrap">${esc(h.fecha.split('-').reverse().join('/'))}</td><td>${esc(title(h.nombre))}</td><td>${esc(h.rol)}</td><td>${esc(h.vehiculo.replace(/^CO/,''))}</td><td>${esc(title(h.subdestino))}${h.critica&&h.critica!=='NO'?`<small>${esc(h.critica==='SI'?'Crítica':h.critica)}</small>`:''}</td><td>${esc(h.antiguedad||'—')}</td><td>${esc(h.estado)}</td></tr>`).join('')}</tbody></table></div>`;
 });
-let DB=null;
-async function loadHistDb(){
+async function loadHistDb(where){
   const t=setTimeout(()=>ghSt('El historial está tardando en cargar…'),10000);
-  try{const snap=await DB.collection('salidas').get();clearTimeout(t);
-    GH.rows=snap.docs.flatMap(d=>{const v=d.data();return Array.isArray(v.rows)?v.rows:[]});
-    ghSt(`Historial guardado en esta página · ${new Set(GH.rows.map(r=>r.fecha)).size} días`,'ok');renderHist()}
-  catch(err){clearTimeout(t);ghSt('No se pudo leer el historial: '+(err.message||err),'err')}
+  try{const docs=await DB.all();clearTimeout(t);
+    GH.rows=docs.flatMap(v=>Array.isArray(v.rows)?v.rows:[]);
+    ghSt(`Historial en ${where} · ${new Set(GH.rows.map(r=>r.fecha)).size} días guardados`,'ok');renderHist()}
+  catch(err){clearTimeout(t);ghSt('No se pudo leer el historial: '+fbErr(err),'err')}
+}
+async function initFirebase(){
+  const V='10.12.2',base=`https://www.gstatic.com/firebasejs/${V}/`;
+  const {initializeApp}=await import(base+'firebase-app.js');
+  const {getFirestore,doc,setDoc,collection,getDocs}=await import(base+'firebase-firestore.js');
+  const fs=getFirestore(initializeApp(FIREBASE_CONFIG));
+  return{save:(id,v)=>setDoc(doc(fs,'salidas',id),v),all:async()=>(await getDocs(collection(fs,'salidas'))).docs.map(d=>d.data())};
 }
 if(window.claude&&typeof window.claude.use==='function'){
-  $('#ghForm').hidden=true;
   ghSt('Conectando con el historial de esta página…');
   window.claude.use('db').then(db=>{
-    if(!db){ghSt('Esta vista no puede guardar el historial. Ábrela iniciando sesión en Claude o usa la versión de GitHub Pages.','err');return}
-    DB=db;$('#ghSave').disabled=false;loadHistDb();
-  }).catch(()=>ghSt('Esta vista no puede guardar el historial.','err'));
-}else if(GH.repo&&GH.tok)setTimeout(()=>$('#ghConn').click(),300);
+    if(!db){DBK='none';ghSt('Esta vista no puede guardar el historial. Ábrela iniciando sesión en Claude.','err');return}
+    DBK='claude';DB={save:(id,v)=>db.doc('salidas/'+id).set(v),all:async()=>(await db.collection('salidas').get()).docs.map(d=>d.data())};loadHistDb('esta página de Claude');
+  }).catch(()=>{DBK='none';ghSt('Esta vista no puede guardar el historial.','err')});
+}else if(FIREBASE_CONFIG&&FIREBASE_CONFIG.projectId){
+  ghSt('Conectando con Firebase…');
+  initFirebase().then(d=>{DB=d;DBK='fb';loadHistDb('Firebase ('+FIREBASE_CONFIG.projectId+')')}).catch(err=>{DBK='none';ghSt('No se pudo conectar con Firebase: '+fbErr(err),'err')});
+}else{DBK='none';ghSt('Falta configurar Firebase para guardar el historial desde esta versión.','err')}
 
 /* ---------- carga y arrastre ---------- */
 const hook=(zone,input,fn,st)=>{

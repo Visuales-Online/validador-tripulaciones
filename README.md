@@ -23,19 +23,20 @@ Los archivos Excel se leen solo en el navegador; no se suben a ningún servidor.
 
 ## Dónde se guarda el historial
 
-El historial va en un repositorio **privado** aparte (`validador-tripulaciones-datos`), en un CSV por mes:
+- **Desde GitHub Pages:** en Firebase (Cloud Firestore), colección `salidas`, un documento por día (`AAAA-MM-DD`) con una fila por tripulante. La configuración va en `FIREBASE_CONFIG` dentro de `index.html`.
+- **Desde la página de Claude:** en el almacenamiento propio de esa página.
+
+Se guarda ruta, rol, nombre, cargo, ingreso, antigüedad, estado y alertas. No se guardan cédula, celular, tipo de sangre ni EPS. Si se guarda dos veces el mismo día, la segunda reemplaza a la primera.
+
+Reglas de Firestore que usa la página:
 
 ```
-registro/2026-12.csv
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /salidas/{dia} {
+      allow read, write: if true;
+    }
+  }
+}
 ```
-
-Una fila por tripulante y ruta: fecha, DT, vehículo, subdestino, ruta crítica, estado, rol, nombre, nombre en León, cédula, cargo, fecha de ingreso, meses, antigüedad y alertas. No se guardan celular, tipo de sangre ni EPS. Si se guarda dos veces el mismo día, la segunda reemplaza a la primera.
-
-## Token de GitHub (una sola vez por navegador)
-
-1. GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
-2. Repository access: **Only select repositories** → `validador-tripulaciones-datos`.
-3. Permissions → Repository permissions → **Contents: Read and write**.
-4. Pega el token en la página, en "Token de GitHub", junto con `usuario/validador-tripulaciones-datos`, y pulsa **Conectar**.
-
-El token queda guardado solo en ese navegador. No lo compartas ni lo pongas en el código.
